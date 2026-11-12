@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block title %}Log in{% endblock %}
+{% block content %}
+<div class="card login">  
+  <a class="logo">
+  <img src="{{ url_for('static', filename='logo-lettering.png') }}" alt="{{ business_name }}">
+  </a>
+  <form method="post" autocomplete="on">
+    <label for="u">Username</label><input id="u" name="username" autocomplete="username" autocapitalize="none" autofocus required style="width:100%">
+    <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required style="width:100%">
+    <label style="margin-top:6px"><input type="checkbox" onclick="document.getElementById('p').type=this.checked?'text':'password'"> Show password</label>
+    <p><button style="width:100%">Log in</button></p>
+    <p class="mute" style="font-size:13px">Forgot your password? On the server PC, double-click <strong>reset_password.bat</strong> in the XcelArts folder.</p>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block title %}Machine{% endblock %}
+{% block content %}
+<h1>{{ 'Edit machine' if m else 'New machine' }}</h1>
+<form method="post" action="{{ url_for('machine_edit', mid=m.id) if m else url_for('machine_new') }}" class="card" style="max-width:640px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% include "_machine_fields.html" %}
+  <p><button>Save</button></p>
+</form>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}Inventory{% endblock %}
+{% block content %}
+{% set admin = user.role == 'admin' %}
+<h1>Inventory</h1>
+<p class="actions">
+  {% for v, label in [('instock', 'In stock'), ('low', 'Low stock'), ('negative', 'Negative'), ('all', 'All')] %}
+  <a class="btn {{ '' if view == v else 'sec' }}" href="{{ url_for('inventory_page', view=v, q=q) }}">{{ label }} ({{ counts[v] }})</a>{% endfor %}
+  <span style="flex:1"></span><a class="btn sec" href="{{ url_for('stock_out_page') }}">Stock out</a><a class="btn sec" href="{{ url_for('stock_count') }}">Stock count</a>
+  {% if admin %}<a class="btn" href="{{ url_for('material_new') }}">+ New material</a>
+  <a class="btn sec" href="{{ url_for('bulk_import', kind='inventory') }}">Bulk import</a><a class="btn sec" href="{{ url_for('suppliers_page') }}">Suppliers</a>{% endif %}
+</p>
+<form method="get" class="card actions"><input type="hidden" name="view" value="{{ view }}">
+  <input name="q" value="{{ q }}" placeholder="Search by name or ID (e.g. M0042)" style="flex:1"><button class="sec">Search</button>
+  {% if admin %}<span class="mute">Value of stock shown: ₱{{ total_value|money }}</span>{% endif %}</form>
+{% if view == 'negative' %}<div class="flash warn">Negative means more was used than purchases recorded. Record the missing purchase, or do a stock count on the material page.</div>{% endif %}
+<div class="card scroll"><table>
+<tr><th>ID</th><th>Material</th><th class="r">On hand</th><th class="r">Reorder at</th>{% if admin %}<th class="r">Last cost / unit</th><th class="r">Value</th>{% endif %}<th>Last used</th><th>Last counted</th><th></th></tr>
+{% for m in rows %}<tr>
+  <td class="mute nowrap">{{ m.code }}</td>
+  <td><a href="{{ url_for('material_detail', mid=m.id) }}">{{ m.name }}</a>{% if not m.track_stock %} <span class="mute">(overhead)</span>{% endif %}</td>
+  <td class="r {{ 'neg' if m.low or m.on_hand < 0 }}">{{ '%g'|format(m.on_hand) }} <span class="mute">{{ m.unit }}</span></td>
+  <td class="r mute">{{ '%g'|format(m.reorder_level) if m.reorder_level else '—' }}</td>
+  {% if admin %}<td class="r">{{ '%.4f'|format(m.last_cost) if m.last_cost else '—' }}</td><td class="r">{{ m.value|money }}</td>{% endif %}
+  <td class="nowrap mute">{{ m.last_used[:10] if m.last_used else '' }}</td>
+  <td class="nowrap mute">{{ m.last_counted[:10] if m.last_counted else 'never' }}</td>
+  <td>{% if m.on_hand < 0 %}<span class="pill s-Cancelled">check count</span>{% elif m.low %}<span class="pill s-In\ Production">low</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="9" class="mute">Nothing here.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

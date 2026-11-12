@@ -1,0 +1,46 @@
+# ---- Business data: NEVER commit (customers, prices, costs, password hashes, login key) ----
+data/*
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+secret.key
+backups/
+reports/
+before_restore_*
+
+# ---- Excel / import files and exports (can contain real business data) ----
+*.xlsx
+*.xlsm
+*.csv
+~$*
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# ---- Installer build output (rebuilt by installer/build_installer.bat) ----
+installer/stage/
+installer/cache/
+installer/output/
+
+# ---- Logs, temp and backup copies ----
+*.log
+*.bak
+*.orig
+*.tmp
+*.zip
+
+# ---- Editor / OS ----
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<p class="actions"><a class="btn sec" href="{{ url_for(back) }}">← Back</a></p>
+{% if result %}
+  {% if result.errors %}
+  <div class="flash error"><strong>Nothing was imported.</strong> {{ result.errors|length }} problem{{ '' if result.errors|length == 1 else 's' }} found in the file. Fix them and upload it again.</div>
+  <div class="card scroll"><table><tr><th>File row</th><th>Problem</th></tr>
+    {% for n, msg in result.errors[:200] %}<tr><td>{{ n }}</td><td>{{ msg }}</td></tr>{% endfor %}</table>
+    {% if result.errors|length > 200 %}<p class="mute">Showing the first 200.</p>{% endif %}</div>
+  {% elif result.check_only %}
+  <div class="flash ok"><strong>File is OK — nothing has been saved yet.</strong>
+    {% if kind == 'orders' %}It would create {{ result.created }} order{{ '' if result.created == 1 else 's' }} with {{ result.material_lines }} material line{{ '' if result.material_lines == 1 else 's' }}{% if result.skipped %} and skip {{ result.skipped }} that were already imported{% endif %}.
+    {% elif kind == 'expenses' %}It would add {{ result.created }} expense{{ '' if result.created == 1 else 's' }}{% if result.skipped %} and skip {{ result.skipped }} already imported{% endif %}.
+    {% else %}It would create {{ result.new_materials }} new material{{ '' if result.new_materials == 1 else 's' }} and add {{ result.batches }} stock purchase{{ '' if result.batches == 1 else 's' }}{% if result.skipped %} (skipping {{ result.skipped }} already imported){% endif %}.{% endif %}
+    Choose the file again and press Import.</div>
+  {% else %}
+  <div class="flash ok"><strong>Import complete.</strong>
+    {% if kind == 'orders' %}{{ result.created }} order{{ '' if result.created == 1 else 's' }} created with {{ result.material_lines }} material line{{ '' if result.material_lines == 1 else 's' }}{% if result.skipped %}; {{ result.skipped }} skipped because that Order Ref was already imported{% endif %}.
+      Orders without a cost are flagged under <a href="{{ url_for('orders', costpending=1) }}">Needs cost</a>.
+    {% elif kind == 'expenses' %}{{ result.created }} expense{{ '' if result.created == 1 else 's' }} added{% if result.skipped %}; {{ result.skipped }} skipped (already imported){% endif %}. <a href="{{ url_for('expenses_page') }}">Open expenses</a>.
+    {% else %}{{ result.new_materials }} new material{{ '' if result.new_materials == 1 else 's' }}, {{ result.batches }} stock purchase{{ '' if result.batches == 1 else 's' }} added{% if result.skipped %} ({{ result.skipped }} skipped, already imported){% endif %}.
+      <a href="{{ url_for('inventory_page', view='all') }}">Open inventory</a>.{% endif %}
+    A backup was made just before importing.</div>
+  {% endif %}
+{% endif %}
+<div class="card"><h2>1. Get the template</h2>
+  <p>Download it, delete the three example rows, and fill in your records. Keep the header row exactly as it is.</p>
+  <p class="actions"><a class="btn" href="{{ url_for('bulk_template', kind=kind, ext='xlsx') }}">Excel template (.xlsx)</a>
+    <a class="btn sec" href="{{ url_for('bulk_template', kind=kind, ext='csv') }}">CSV template (.csv)</a></p></div>
+<div class="card"><h2>2. Upload</h2>
+  <form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p><input type="file" name="file" accept=".csv,.xlsx,.xlsm" required></p>
+    <p class="actions"><button name="check" value="1" class="sec">Check file only</button><button>Import</button>
+    <span class="mute">"Check file only" saves nothing. Import is all-or-nothing and makes a backup first.</span></p></form></div>
+<div class="card scroll"><h2>The exact format</h2>
+  <p>Column names must match exactly (capital letters do not matter). Dates are <strong>YYYY-MM-DD</strong>; numbers have no ₱ sign.
+  {% if kind == 'orders' %}Rows sharing an Order Ref become <strong>one order</strong>. Put the item on the order's first row (order-level columns such as date, customer, status, discount and payment are read from that first row). Add one extra row for each material the order used, filling only Order Ref, Material ID, Material Qty and (optionally) Purchase ID.
+  {% elif kind == 'expenses' %}One row per expense.
+  {% else %}One row per purchase. A row with no Units Bought only creates the material.{% endif %}</p>
+  <table><tr><th>#</th><th>Column</th><th>What to put in it</th><th>Example</th></tr>
+  {% for name, help, ex in cols %}<tr><td class="mute">{{ loop.index }}</td><td class="nowrap"><strong>{{ name }}</strong></td><td>{{ help }}</td><td class="nowrap">{{ ex }}</td></tr>{% endfor %}</table>
+  {% if kind == 'orders' %}<p class="mute"><strong>Import the Inventory file first</strong> so the Material IDs and Purchase IDs exist. Material lines take stock out and set the order's cost; Extra Cost is only for cost that is not a tracked material. One payment per order can be imported; add more on the order page. The 50% down-payment rule is not applied to imported history.</p>
+  {% elif kind == 'expenses' %}<p class="mute">Expenses are not stock: they appear under Expenses and reduce net profit in reports.</p>
+  {% else %}<p class="mute">Imported purchases become stock batches with their own price, used oldest-first like any other purchase.</p>{% endif %}</div>
+{% endblock %}

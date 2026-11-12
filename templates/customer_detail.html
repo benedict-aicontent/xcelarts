@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}{{ c.name }}{% endblock %}
+{% block content %}
+<h1>{{ c.name }}</h1>
+<div class="card"><p>{{ c.phone or 'No phone' }}{% if c.address %} · {{ c.address }}{% endif %}</p>
+  {% if c.notes %}<p class="mute">{{ c.notes }}</p>{% endif %}
+  <p>Unpaid balance: <strong class="{{ 'neg' if balance > 0.009 }}">₱{{ balance|money }}</strong></p>
+  <p class="actions"><a class="btn" href="{{ url_for('order_form', customer_id=c.id) }}">+ New order</a>
+    <a class="btn sec" href="{{ url_for('customer_form', cid=c.id) }}">Edit</a></p></div>
+<div class="card scroll"><h2>Orders</h2><table>
+<tr><th>Order</th><th>Date</th><th>Status</th><th class="r">Total</th><th class="r">Paid</th></tr>
+{% for o in orders %}<tr><td><a href="{{ url_for('order_detail', oid=o.id) }}">{{ o.order_no }}</a></td><td>{{ o.order_date }}</td>
+<td><span class="pill s-{{ o.status }}">{{ o.status }}</span></td><td class="r">{{ o.total|money }}</td><td class="r">{{ o.amount_paid|money }}</td></tr>
+{% else %}<tr><td colspan="5" class="mute">No orders yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

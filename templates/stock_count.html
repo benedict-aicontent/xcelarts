@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block title %}Stock count{% endblock %}
+{% block content %}
+{% set admin = user.role == 'admin' %}
+<h1>Stock count</h1>
+<p class="actions"><a class="btn sec" href="{{ url_for('inventory_page') }}">← Inventory</a><a class="btn sec" href="{{ url_for('stock_out_page') }}">Stock out</a></p>
+{% if preview is not none %}
+<form method="post" class="card"><h2>Check the differences</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="apply">
+  <div class="scroll"><table><tr><th>ID</th><th>Material</th><th class="r">App says</th><th class="r">You counted</th><th class="r">Difference</th>{% if admin %}<th class="r">Value</th>{% endif %}<th></th></tr>
+  {% for r in preview %}{% if r.counted is not none %}<tr><td class="mute nowrap">{{ r.code }}</td><td>{{ r.name }}</td><td class="r">{{ '%g'|format(r.system) }} <span class="mute">{{ r.unit }}</span></td>
+  <td class="r">{{ '%g'|format(r.counted) }}<input type="hidden" name="c_{{ r.id }}" value="{{ r.counted }}"></td>
+  <td class="r {{ 'neg' if r.delta < 0 }}">{{ '%+g'|format(r.delta) if r.delta else 'matches' }}</td>{% if admin %}<td class="r {{ 'neg' if r.peso < 0 }}">{{ r.peso|money if r.delta else '—' }}</td>{% endif %}
+  <td>{% if r.needs_admin %}<span class="pill s-Cancelled">needs admin</span>{% endif %}</td></tr>{% endif %}{% endfor %}</table></div>
+  {% if admin %}<p><b>Net value of corrections: ₱{{ total|money }}</b> <span class="mute">(shown in reports as information; not deducted from profit)</span></p>{% endif %}
+  <p class="mute">Applying records each difference as a “Count correction” and stamps today as the last-counted date.{% if not admin %} Differences above the staff limit are not applied; an admin must approve them.{% endif %}</p>
+  <p><button>Apply corrections</button> <a class="btn sec" href="{{ url_for('stock_count') }}">Back to sheet</a></p></form>
+{% else %}
+<form method="get" class="card actions"><input name="q" value="{{ q }}" placeholder="Search by name or ID" style="flex:1">
+  <select name="order"><option value="oldest" {{ 'selected' if order != 'name' }}>Not counted longest first</option><option value="name" {{ 'selected' if order == 'name' }}>A–Z</option></select><button class="sec">Show</button></form>
+<form method="post" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="preview">
+  <p class="mute">Type the quantity you actually counted. Leave a row blank to skip it. Nothing changes until you check the differences and apply them.</p>
+  <div class="scroll"><table><tr><th>ID</th><th>Material</th><th class="r">App says</th><th class="r">Counted</th><th>Last counted</th></tr>
+  {% for r in rows %}<tr><td class="mute nowrap">{{ r.code }}</td><td>{{ r.name }}</td><td class="r {{ 'neg' if r.system < 0 }}">{{ '%g'|format(r.system) }} <span class="mute">{{ r.unit }}</span></td>
+  <td class="r"><input name="c_{{ r.id }}" type="number" step="any" style="width:110px;text-align:right"></td><td class="mute nowrap">{{ r.last_counted_at[:10] if r.last_counted_at else 'never' }}</td></tr>
+  {% else %}<tr><td colspan="5" class="mute">No materials found.</td></tr>{% endfor %}</table></div>
+  <p><button>Check differences</button></p></form>
+{% endif %}
+{% endblock %}

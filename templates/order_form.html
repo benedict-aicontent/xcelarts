@@ -1,0 +1,75 @@
+{% extends "base.html" %}{% block title %}{{ 'Edit order' if o else 'New order' }}{% endblock %}
+{% block content %}
+<h1>{{ 'Edit order ' ~ o.order_no if o else 'New order' }}</h1>
+<form method="post" id="f">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="card">
+  <div class="row">
+    <div style="flex:2"><label>Customer</label>
+      <select name="customer_id" id="cust"><option value="">Walk-in (no name)</option><option value="new">+ New customer…</option>
+      {% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if pre_customer == c.id }}>{{ c.name }}{% if c.phone %} · {{ c.phone }}{% endif %}</option>{% endfor %}</select></div>
+    <div id="newc" style="display:none;flex:2"><label>New customer name / phone</label>
+      <div class="row"><div><input name="new_name" placeholder="Name"></div><div><input name="new_phone" placeholder="Phone"></div></div></div>
+    <div><label>Channel</label><select name="channel">{% for c in CHANNELS %}<option {{ 'selected' if o and o.channel == c }}>{{ c }}</option>{% endfor %}</select></div>
+    <div><label>Due date</label><input type="date" name="due_date" value="{{ o.due_date or '' if o else '' }}"></div>
+  </div>
+  <div class="row"><div><label>Marketplace order ref (optional)</label><input name="external_ref" value="{{ o.external_ref or '' if o else '' }}"></div>
+    <div style="flex:3"><label>Notes / specs (size, color, file name…)</label><input name="notes" value="{{ o.notes or '' if o else '' }}"></div></div>
+</div>
+<div class="card scroll"><h2>Items</h2>
+  <table id="items"><tr><th style="width:26%">Product</th><th>Description</th><th style="width:90px">Qty</th><th style="width:110px">Unit price</th>
+    {% if user.role == 'admin' %}<th style="width:100px">Extra cost</th>{% endif %}<th class="r" style="width:110px">Amount</th><th></th></tr></table>
+  <p><button type="button" class="sec" id="add">+ Add item</button></p>
+  <div class="row">
+    <div><label>Discount (₱)</label><input name="discount" id="disc" type="number" step="any" min="0" value="{{ o.discount if o else 0 }}"></div>
+    <div class="right"><div class="mute">Subtotal ₱<span id="sub">0.00</span></div><div style="font-size:20px"><strong>Total ₱<span id="tot">0.00</span></strong></div>
+      <div class="mute">{{ '%g'|format(pct) }}% down payment: ₱<span id="dp">0.00</span></div></div>
+  </div>
+</div>
+{% if not o %}
+<div class="card"><h2>Deposit (optional)</h2>
+  <div class="row"><div><label>Amount (₱)</label><input name="deposit" type="number" step="any" min="0"></div>
+    <div><label>Method</label><select name="deposit_method">{% for m in INPUT_METHODS %}<option value="{{ m }}">{{ PAY_METHODS[m] }}</option>{% endfor %}</select></div>
+    <div><label>Reference no. (GCash/Maya/bank)</label><input name="deposit_ref"></div></div>
+  <label><input type="checkbox" name="quotation" value="1"> Save as quotation only (no payment, no production yet)</label>
+</div>
+{% endif %}
+<p class="actions"><button>Save order</button><a class="btn sec" href="{{ url_for('orders') }}">Cancel</a></p>
+</form>
+<script>
+const CATALOG = {{ catalog|tojson }};
+const ADMIN = {{ 'true' if user.role == 'admin' else 'false' }};
+const EXISTING = [{% for i in items %}{{ {'p': i.product_id, 'd': i.description, 'q': i.qty, 'u': i.unit_price, 'c': i.cost}|tojson }}{{ ',' if not loop.last }}{% endfor %}];
+const DP = {{ pct }};
+const tbl = document.getElementById('items');
+function opts(){ let h='<option value="">Custom item</option>', cat='';
+  CATALOG.forEach(p=>{ if(p.category!==cat){ if(cat) h+='</optgroup>'; cat=p.category; h+='<optgroup label="'+cat.replace(/"/g,'&quot;')+'">'; }
+    h+='<option value="'+p.id+'">'+p.name.replace(/</g,'&lt;')+(p.price?' — ₱'+p.price:'')+'</option>'; });
+  return h+(cat?'</optgroup>':''); }
+const OPTS = opts();
+function addRow(v){ v=v||{}; const tr=document.createElement('tr');
+  tr.innerHTML='<td><select name="item_product" class="p">'+OPTS+'</select></td>'+
+   '<td><input name="item_desc" style="width:100%"></td>'+
+   '<td><input name="item_qty" type="number" step="any" min="0" class="q" style="width:100%"></td>'+
+   '<td><input name="item_price" type="number" step="any" min="0" class="u" style="width:100%"></td>'+
+   (ADMIN?'<td><input name="item_cost" type="number" step="any" min="0" class="c" style="width:100%"></td>':'<input type="hidden" name="item_cost" class="c">')+
+   '<td class="r line">0.00</td><td><button type="button" class="sec rm">×</button></td>';
+  tbl.appendChild(tr);
+  const f=n=>tr.querySelector(n);
+  f('.p').value=v.p||''; f('[name=item_desc]').value=v.d||''; f('.q').value=v.q!==undefined?v.q:''; f('.u').value=v.u!==undefined?v.u:''; f('.c').value=v.c||0;
+  f('.p').addEventListener('change',()=>{ const p=CATALOG.find(x=>String(x.id)===f('.p').value);
+    if(p){ f('.u').value=p.price||''; if(!f('.q').value) f('.q').value=p.min_qty||1; f('[name=item_desc]').placeholder=p.name; } calc(); });
+  f('.rm').addEventListener('click',()=>{ tr.remove(); calc(); });
+  tr.querySelectorAll('input').forEach(i=>i.addEventListener('input',calc)); calc(); }
+function calc(){ let s=0; tbl.querySelectorAll('tr').forEach((tr,i)=>{ if(!i) return;
+  const q=parseFloat(tr.querySelector('.q').value)||0,u=parseFloat(tr.querySelector('.u').value)||0,l=Math.round(q*u*100)/100;
+  tr.querySelector('.line').textContent=l.toFixed(2); s+=l; });
+  const d=parseFloat(document.getElementById('disc').value)||0, t=Math.max(s-d,0);
+  document.getElementById('sub').textContent=s.toFixed(2); document.getElementById('tot').textContent=t.toFixed(2);
+  document.getElementById('dp').textContent=(t*DP/100).toFixed(2); }
+document.getElementById('add').onclick=()=>addRow();
+document.getElementById('disc').addEventListener('input',calc);
+document.getElementById('cust').addEventListener('change',e=>{ document.getElementById('newc').style.display=e.target.value==='new'?'block':'none'; });
+(EXISTING.length?EXISTING:[{}]).forEach(addRow);
+</script>
+{% endblock %}

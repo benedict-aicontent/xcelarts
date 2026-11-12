@@ -1,0 +1,10 @@
+<label>Name</label><input name="name" required value="{{ m.name if m else '' }}" style="width:100%" placeholder="e.g. Brother DCP-T310">
+<div class="row"><div><label>Type</label><select name="kind">{% for t in types %}<option {{ 'selected' if m and m.kind == t }}>{{ t }}</option>{% endfor %}</select></div>
+  <div><label>Status</label><select name="status">{% for t in statuses %}<option {{ 'selected' if m and m.status == t }}>{{ t }}</option>{% endfor %}</select></div></div>
+<div class="row"><div><label>Model</label><input name="model" value="{{ m.model or '' if m else '' }}"></div>
+  <div><label>Serial no.</label><input name="serial_no" value="{{ m.serial_no or '' if m else '' }}"></div>
+  <div><label>Location</label><input name="location" value="{{ m.location or '' if m else '' }}"></div></div>
+<div class="row"><div><label>Date bought</label><input type="date" name="purchased_at" value="{{ m.purchased_at or '' if m else '' }}"></div>
+  <div><label>Cost (₱)</label><input name="purchase_cost" type="number" step="any" min="0" value="{{ m.purchase_cost if m else 0 }}"></div></div>
+<label>Notes</label><input name="notes" value="{{ m.notes or '' if m else '' }}" style="width:100%">
+<label><input type="checkbox" name="hidden" {{ 'checked' if m and not m.active }}> Hide from the list</label>

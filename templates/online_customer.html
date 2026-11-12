@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block title %}{{ c.name }}{% endblock %}
+{% block content %}
+<h1>{{ c.name }} <span class="mute" style="font-size:.6em">ID {{ c.code }}</span></h1>
+{% if c.is_placeholder %}<div class="card"><p>This is the shared "Online" customer. Orders sit here until you add the real buyer from the order page
+  (<a href="{{ url_for('online_orders', show='customer') }}">orders needing a name</a>).</p></div>
+{% else %}
+<form method="post" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row"><div style="flex:2"><label>Name / username</label><input name="name" value="{{ c.name }}" required></div>
+    <div><label>Platform</label><input name="platform" value="{{ c.platform or '' }}"></div><div><label>Phone</label><input name="phone" value="{{ c.phone or '' }}"></div></div>
+  <div class="row"><div><label>Address</label><input name="address" value="{{ c.address or '' }}"></div><div><label>Notes</label><input name="notes" value="{{ c.notes or '' }}"></div></div>
+  <p><button>Save</button> <span class="mute">Unpaid balance: ₱{{ balance|money }}</span></p></form>{% endif %}
+<div class="card scroll"><h2>Orders</h2><table>
+<tr><th>Order</th><th>Date</th><th>Status</th><th class="r">Total</th><th class="r">Paid</th></tr>
+{% for o in orders %}<tr><td><a href="{{ url_for('online_order_detail', oid=o.id) }}">{{ o.order_no }}</a></td><td>{{ o.order_date }}</td>
+<td><span class="pill s-{{ o.status }}">{{ o.status }}</span></td><td class="r">{{ o.total|money }}</td><td class="r">{{ o.amount_paid|money }}</td></tr>
+{% else %}<tr><td colspan="5" class="mute">No orders yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

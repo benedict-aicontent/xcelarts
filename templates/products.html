@@ -1,0 +1,64 @@
+{% extends "base.html" %}{% block title %}Products{% endblock %}
+{% block content %}
+{% set admin = user.role == 'admin' %}
+<h1>Products &amp; pricing</h1>
+<p class="actions">{% if admin %}<a class="btn" href="{{ url_for('product_form') }}">+ New product</a>{% endif %}
+  <span class="mute">{% if admin %}Drag <span class="handle">⠿</span> or use ▲▼ to arrange. This is the order shown in the order form's product dropdown. Changes save automatically.{% else %}Prices and the order of the order-form dropdown.{% endif %}</span>
+  <span id="saved" class="pos" style="display:none">Saved ✓</span></p>
+<div id="cats">
+{% for g in groups %}
+<div class="card cat" data-cid="{{ g.id }}">
+  <div class="cat-head">
+    {% if admin %}<span class="handle" data-handle="cat" title="Drag to move this category">⠿</span>
+    <span class="arrows"><button type="button" class="sec mini" data-move="up" data-kind="cat" title="Move category up">▲</button><button type="button" class="sec mini" data-move="down" data-kind="cat" title="Move category down">▼</button></span>{% endif %}
+    <h2 style="margin:0">{{ g.name }}</h2>
+    {% if admin %}<button type="button" class="sec mini" data-az title="Sort this category's products A to Z">A–Z</button>{% endif %}
+  </div>
+  <div class="scroll"><table>
+  <tbody class="plist">
+  {% for p in g['items'] %}<tr data-pid="{{ p.id }}" {% if not p.active %}class="mute"{% endif %}>
+    {% if admin %}<td class="ctl"><span class="handle" data-handle="row" title="Drag to move">⠿</span>
+      <span class="arrows"><button type="button" class="sec mini" data-move="up" data-kind="row">▲</button><button type="button" class="sec mini" data-move="down" data-kind="row">▼</button></span></td>{% endif %}
+    <td class="pname">{{ p.name }}{% if not p.active %} <span class="pill">hidden</span>{% endif %}</td><td>{{ p.pricing_type }}</td>
+    <td class="r">{{ p.unit_price|money if p.unit_price else 'custom' }}</td>
+    <td>{{ p.notes or '' }}{% if p.min_qty > 1 %} (min {{ p.min_qty }}){% endif %}</td>
+    {% if admin %}<td><a href="{{ url_for('product_form', pid=p.id) }}">Edit</a></td>{% endif %}</tr>{% endfor %}
+  </tbody></table></div>
+</div>
+{% else %}<div class="card mute">No products yet.</div>{% endfor %}
+</div>
+{% if admin %}
+<script>
+const CSRF = {{ csrf_token()|tojson }};
+const cats = document.getElementById('cats'), savedEl = document.getElementById('saved');
+let drag = null, t;
+function payload(){ const o={categories:[],products:{}};
+  cats.querySelectorAll(':scope > .cat').forEach(c=>{ const id=c.dataset.cid; o.categories.push(id);
+    o.products[id]=[...c.querySelectorAll('tr[data-pid]')].map(r=>r.dataset.pid); }); return o; }
+function save(){ fetch('{{ url_for("products_reorder") }}',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF},body:JSON.stringify(payload())})
+  .then(r=>{ if(!r.ok) throw 0; savedEl.style.display='inline'; clearTimeout(t); t=setTimeout(()=>savedEl.style.display='none',2000); })
+  .catch(()=>alert('Could not save the new order. Please refresh the page and try again.')); }
+// drag and drop (mouse); the arrow buttons below work everywhere, including touch screens
+document.addEventListener('mousedown',e=>{ const h=e.target.closest('[data-handle]'); if(!h) return;
+  const el=h.closest(h.dataset.handle==='cat'?'.cat':'tr'); el.draggable=true; });
+document.addEventListener('mouseup',()=>document.querySelectorAll('[draggable=true]').forEach(e=>e.draggable=false));
+document.addEventListener('dragstart',e=>{ const el=e.target.closest('.cat,tr[data-pid]'); if(!el||!el.draggable) return;
+  drag=el; el.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/plain',''); e.stopPropagation(); });
+document.addEventListener('dragend',()=>{ if(!drag) return; drag.classList.remove('dragging'); drag.draggable=false; drag=null; save(); });
+function after(container,sel,y){ let best=null,off=-Infinity;
+  container.querySelectorAll(':scope > '+sel).forEach(c=>{ if(c===drag) return; const b=c.getBoundingClientRect(), d=y-b.top-b.height/2;
+    if(d<0 && d>off){ off=d; best=c; } }); return best; }
+document.addEventListener('dragover',e=>{ if(!drag) return;
+  if(drag.classList.contains('cat')){ e.preventDefault(); cats.insertBefore(drag, after(cats,'.cat',e.clientY)); }
+  else { const body=e.target.closest('.plist'); if(body && body===drag.parentElement){ e.preventDefault(); body.insertBefore(drag, after(body,'tr[data-pid]',e.clientY)); } } });
+// arrows
+document.addEventListener('click',e=>{ const b=e.target.closest('[data-move]'); if(b){
+    const el=b.closest(b.dataset.kind==='cat'?'.cat':'tr'), up=b.dataset.move==='up';
+    const sib=up?el.previousElementSibling:el.nextElementSibling; if(!sib) return;
+    el.parentElement.insertBefore(el, up?sib:sib.nextElementSibling); el.scrollIntoView({block:'nearest'}); save(); return; }
+  const az=e.target.closest('[data-az]'); if(az){ const body=az.closest('.cat').querySelector('.plist');
+    [...body.children].sort((a,b)=>a.querySelector('.pname').textContent.trim().localeCompare(b.querySelector('.pname').textContent.trim(),undefined,{sensitivity:'base'}))
+      .forEach(r=>body.appendChild(r)); save(); } });
+</script>
+{% endif %}
+{% endblock %}

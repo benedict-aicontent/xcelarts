@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}Stock out{% endblock %}
+{% block content %}
+{% set admin = user.role == 'admin' %}
+<h1>Stock out</h1>
+<p class="actions"><a class="btn sec" href="{{ url_for('inventory_page') }}">← Inventory</a><a class="btn sec" href="{{ url_for('stock_count') }}">Stock count</a></p>
+<form method="post" class="card"><h2>Take stock out (not a sale)</h2>
+  <p class="mute">Use this for stock that leaves the shop without being sold. Sales and customer orders take their materials automatically, so do not record those here.</p>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row">
+    <div><label>Reason</label><select name="reason" required>{% for k, v in reasons.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select></div>
+    <div><label>What is it</label><select name="kind" id="kind"><option value="material">Material (paper, ink, notebook stock…)</option><option value="product">Product (uses its recipe)</option></select></div>
+    <div style="flex:2"><label>Item</label>
+      <select name="item" id="item-m" required>{% for m in mats %}<option value="{{ m.id }}">{{ m.name }} ({{ m.code }}, {{ m.unit }})</option>{% endfor %}</select>
+      <select id="item-p" style="display:none" disabled>{% for p in prods %}<option value="{{ p.id }}">{{ p.category }} – {{ p.name }}</option>{% endfor %}</select></div>
+    <div><label>Quantity</label><input name="qty" type="number" step="any" min="0" required></div>
+    <div><label>Date</label><input name="date" type="date" value="{{ today }}"></div></div>
+  <label>Note (optional)</label><input name="note" style="width:100%" placeholder="e.g. misprint, jammed paper, expired ink, free sample for client">
+  <p class="mute">{% if admin %}Gifts, samples, waste and damaged stock are deducted from net profit. Personal use is shown separately as an owner withdrawal and is not deducted.{% else %}You can record samples, waste/reject and damaged/expired stock. Personal use and gifts are recorded by an admin.{% endif %}</p>
+  <p><button>Record stock out</button></p></form>
+<script>(function(){var k=document.getElementById('kind'),m=document.getElementById('item-m'),p=document.getElementById('item-p');
+function f(){var pr=k.value==='product';m.style.display=pr?'none':'';m.disabled=pr;p.style.display=pr?'':'none';p.disabled=!pr;p.name=pr?'item':'';m.name=pr?'':'item';}
+k.addEventListener('change',f);f();})();</script>
+<div class="card scroll"><h2>Recent stock outs</h2><table>
+<tr><th>ID</th><th>Date</th><th>Reason</th><th>Item</th><th class="r">Qty</th>{% if admin %}<th class="r">Cost</th>{% endif %}<th>Note</th><th>By</th>{% if admin %}<th></th>{% endif %}</tr>
+{% for r in recent %}<tr{% if r.voided %} class="mute"{% endif %}><td class="mute nowrap">{{ r.code }}</td><td class="nowrap">{{ r.out_date }}</td><td>{{ STOCKOUT_REASONS[r.reason][0] if r.reason in STOCKOUT_REASONS else r.reason }}</td>
+<td>{{ r.item }}</td><td class="r">{{ '%g'|format(r.qty) }} <span class="mute">{{ r.unit }}</span></td>{% if admin %}<td class="r">{{ r.cost|money }}</td>{% endif %}<td class="mute">{{ r.note or '' }}</td><td class="mute">{{ r.staff or '' }}</td>
+{% if admin %}<td>{% if r.voided %}<span class="pill s-Cancelled">cancelled</span>{% else %}<form method="post" action="{{ url_for('stock_out_void', sid=r.id) }}" onsubmit="return confirm('Cancel this stock out and return it to stock?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="sec">Cancel</button></form>{% endif %}</td>{% endif %}</tr>
+{% else %}<tr><td colspan="9" class="mute">Nothing recorded yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

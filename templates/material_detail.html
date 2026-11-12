@@ -1,0 +1,63 @@
+{% extends "base.html" %}{% block title %}{{ m.name }}{% endblock %}
+{% block content %}
+{% set admin = user.role == 'admin' %}
+<h1>{{ m.name }} <span class="mute" style="font-size:.6em">ID {{ m.code }}</span> {% if not m.active %}<span class="pill">hidden</span>{% endif %}</h1>
+<div class="grid g4">
+  <div class="card stat"><div class="n {{ 'neg' if on_hand < 0 or (m.reorder_level and on_hand <= m.reorder_level) }}">{{ '%g'|format(on_hand) }} {{ m.unit }}</div><div class="l">On hand{% if m.reorder_level %} · warn at {{ '%g'|format(m.reorder_level) }}{% endif %}</div></div>
+  <div class="card stat"><div class="n">{{ '%g'|format(used_30) }} {{ m.unit }}</div><div class="l">Used in the last 30 days</div></div>
+  {% if used_30 > 0 and on_hand > 0 %}<div class="card stat"><div class="n">≈ {{ ((on_hand / used_30) * 30)|round|int }} days</div><div class="l">Stock left at this pace</div></div>{% endif %}
+</div>
+{% if admin %}
+<div class="grid g2">
+<form method="post" action="{{ url_for('material_receive', mid=m.id) }}" class="card"><h2>Add stock (purchase)</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row"><div><label>Date</label><input type="date" name="date" value="{{ today }}"></div>
+    <div><label>Supplier / store</label><input name="supplier" list="sups"></div><div><label>Brand</label><input name="brand"></div></div>
+  <datalist id="sups">{% for s in suppliers %}<option value="{{ s.name }}">{% endfor %}</datalist>
+  <div class="row"><div><label>Packs</label><input name="packs" type="number" step="any" min="0" value="1" required></div>
+    <div><label>Units per pack ({{ m.unit }})</label><input name="units_per_pack" type="number" step="any" min="0" value="1" required></div>
+    <div><label>Price per pack (₱)</label><input name="price_per_pack" type="number" step="any" min="0" required></div></div>
+  <p><button>Add stock</button></p></form>
+<div>
+<form method="post" action="{{ url_for('material_adjust', mid=m.id) }}" class="card"><h2>Stock count</h2>
+  <p class="mute">Type what you actually have; the difference is recorded as a count correction. Last counted: {{ m.last_counted_at[:10] if m.last_counted_at else 'never' }}. To count many materials at once use <a href="{{ url_for('stock_count') }}">the count sheet</a>.</p>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row"><div><label>Counted ({{ m.unit }})</label><input name="counted" type="number" step="any" required></div>
+    <div style="flex:2"><label>Note</label><input name="note" placeholder="e.g. monthly count, damaged"></div><div style="flex:0"><button class="sec">Set</button></div></div></form>
+<form method="post" action="{{ url_for('material_edit', mid=m.id) }}" class="card"><h2>Details</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row"><div style="flex:3"><label>Name</label><input name="name" value="{{ m.name }}" required></div>
+    <div><label>Unit</label><input name="unit" value="{{ m.unit }}"></div><div><label>Warn at or below</label><input name="reorder_level" type="number" step="any" min="0" value="{{ m.reorder_level }}"></div></div>
+  <label>Notes</label><input name="notes" value="{{ m.notes or '' }}" style="width:100%">
+  <label><input type="checkbox" name="active" {{ 'checked' if m.active }}> Active (can be used on orders and recipes)</label>
+  <label><input type="checkbox" name="overhead" {{ 'checked' if not m.track_stock }}> Overhead allowance (cost only, no stock count, never flagged low/negative)</label>
+  <p><button class="sec">Save</button></p></form>
+{% if not batches and not moves and not in_recipes %}<form method="post" action="{{ url_for('material_delete', mid=m.id) }}" onsubmit="return confirm('Delete this material?')" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p class="mute">Nothing has been recorded for this material yet, so it can be deleted.</p><button class="sec">Delete material</button></form>{% endif %}
+</div></div>
+{% endif %}
+<div class="card scroll"><h2>Purchases (batches, used oldest first)</h2><table>
+<tr><th>Purchase ID</th><th>Date</th><th>Supplier</th><th>Brand / pack</th><th class="r">Bought</th><th class="r">Left</th>{% if admin %}<th class="r">Cost / unit</th><th class="r">Paid</th><th></th>{% endif %}</tr>
+{% for b in batches %}<tr class="{{ 'mute' if b.qty_left <= 0.00005 and b.qty_left >= -0.00005 }}"><td class="nowrap">{{ b.code }}{% if b.legacy_code %}<div class="mute" style="font-size:11px">old {{ b.legacy_code }}</div>{% endif %}</td><td class="nowrap">{{ b.purchased_at }}</td><td>{{ b.supplier }}</td>
+<td>{{ b.brand or '' }} {{ b.pack_desc or '' }}</td><td class="r">{{ '%g'|format(b.qty_in) }}</td><td class="r {{ 'neg' if b.qty_left < -0.00005 }}">{{ '%g'|format(b.qty_left) }}</td>
+{% if admin %}<td class="r">{{ '%.4f'|format(b.unit_cost) }}</td><td class="r">{{ b.total_cost|money }}</td>
+<td><button type="button" class="sec mini" onclick="var r=this.closest('tr').nextElementSibling;r.hidden=!r.hidden">Edit</button></td>{% endif %}</tr>
+{% if admin %}<tr hidden><td colspan="9" style="background:#f6f8fb">
+<form method="post" action="{{ url_for('batch_edit', bid=b.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="row"><div><label>Date</label><input type="date" name="purchased_at" value="{{ b.purchased_at }}" required></div>
+<div><label>Supplier</label><input name="supplier" list="sups" value="{{ b.supplier }}"></div>
+<div><label>Brand</label><input name="brand" value="{{ b.brand or '' }}"></div>
+<div><label>Pack</label><input name="pack_desc" value="{{ b.pack_desc or '' }}"></div>
+<div><label>Units bought ({{ m.unit }})</label><input name="qty_in" type="number" step="any" min="0.0001" value="{{ '%g'|format(b.qty_in) }}" required></div>
+<div><label>Total paid (₱)</label><input name="total_cost" type="number" step="any" min="0" value="{{ b.total_cost }}" required></div>
+<div style="flex:0"><label>&nbsp;</label><button>Save</button></div></div></form>
+{% if b.qty_in == b.qty_left %}<form method="post" action="{{ url_for('batch_delete', bid=b.id) }}" onsubmit="return confirm('Delete this purchase?')" style="margin-top:6px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="sec mini">Delete this purchase</button></form>{% endif %}
+</td></tr>{% endif %}
+{% else %}<tr><td colspan="9" class="mute">No purchases recorded yet.</td></tr>{% endfor %}</table></div>
+<div class="card scroll"><h2>Recent movements</h2><table>
+<tr><th>When</th><th>What</th><th>Order</th><th class="r">Qty</th>{% if admin %}<th class="r">Cost</th>{% endif %}<th>Note</th></tr>
+{% for x in moves %}<tr><td class="nowrap">{{ x.moved_at[:16] }}</td><td>{{ 'Used' if x.kind == 'used' else ('Count correction' if x.reason in (none, 'count') else (STOCKOUT_REASONS[x.reason][0] if x.reason in STOCKOUT_REASONS else 'Adjustment')) }}{% if x.auto %} <span class="pill">recipe</span>{% endif %}</td>
+<td>{% if x.oid %}<a href="{{ url_for('order_detail', oid=x.oid) }}">{{ x.order_no }}</a>{% elif x.online_order_id %}<a href="{{ url_for('online_order_detail', oid=x.online_order_id) }}">{{ x.online_no }}</a>{% endif %}</td>
+<td class="r">{{ '%+g'|format(x.qty if x.kind == 'adjust' else -x.qty) }}</td>{% if admin %}<td class="r">{{ x.amount|money }}</td>{% endif %}<td>{{ x.note or '' }}</td></tr>
+{% else %}<tr><td colspan="6" class="mute">Nothing used yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

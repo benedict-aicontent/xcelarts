@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block title %}Orders{% endblock %}
+{% block content %}
+<h1>Orders</h1>
+<form method="get" class="card row filter-toolbar">
+  <div class="filter-search"><label>Search (order #, customer, item)</label><input name="q" value="{{ f.q }}"></div>
+  <div class="filter-field"><label>Status</label><select name="status"><option value="">All</option>{% for s in STATUSES %}<option {{ 'selected' if f.status == s }}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="filter-field"><label>Channel</label><select name="channel"><option value="">All</option>{% for s in CHANNELS %}<option {{ 'selected' if f.channel == s }}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="filter-field"><label>From</label><input type="date" name="frm" value="{{ f.frm }}"></div>
+  <div class="filter-field"><label>To</label><input type="date" name="to" value="{{ f.to }}"></div>
+  <div class="filter-checkbox"><label><input type="checkbox" name="unpaid" value="1" {{ 'checked' if f.unpaid }}> Unpaid only</label></div>
+  {% if user.role == 'admin' %}<div class="filter-checkbox"><label><input type="checkbox" name="costpending" value="1" {{ 'checked' if f.costpending }}> Needs cost</label></div>{% endif %}
+  <div class="filter-action"><button>Filter</button></div>
+</form>
+<p class="actions"><a class="btn" href="{{ url_for('order_form') }}">+ New order</a>{% if user.role == 'admin' %}<a class="btn sec" href="{{ url_for('bulk_import', kind='orders') }}">Bulk import</a>{% endif %}<span class="mute">{{ total }} orders</span></p>
+<div class="card scroll"><table>
+<tr><th>Order</th><th>Date</th><th>Customer</th><th>Channel</th><th>Status</th><th>Staff</th><th class="r">Total</th><th class="r">Balance</th></tr>
+{% for o in rows %}<tr><td><a href="{{ url_for('order_detail', oid=o.id) }}">{{ o.order_no }}</a></td><td class="nowrap">{{ o.order_date }}</td>
+<td>{{ o.customer }}</td><td>{{ o.channel }}</td><td><span class="pill s-{{ o.status }}">{{ o.status }}</span></td><td>{{ o.staff or '' }}</td>
+<td class="r">{{ o.total|money }}</td><td class="r {{ 'neg' if o.total - o.amount_paid > 0.009 and o.status not in ('Quotation','Cancelled') }}">{{ (o.total - o.amount_paid)|money }}</td></tr>
+{% else %}<tr><td colspan="8" class="mute">No orders match.</td></tr>{% endfor %}
+</table>
+<p class="actions">{% if page > 1 %}<a class="btn sec" href="{{ url_for('orders', page=page-1, q=f.q, status=f.status, channel=f.channel, frm=f.frm, to=f.to, unpaid=f.unpaid, costpending=f.costpending) }}">← Newer</a>{% endif %}
+{% if page * 100 < total %}<a class="btn sec" href="{{ url_for('orders', page=page+1, q=f.q, status=f.status, channel=f.channel, frm=f.frm, to=f.to, unpaid=f.unpaid, costpending=f.costpending) }}">Older →</a>{% endif %}</p></div>
+{% endblock %}

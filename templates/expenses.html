@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block title %}Expenses{% endblock %}
+{% block content %}
+<h1>Expenses — {{ label }}</h1>
+<p class="actions"><a class="btn sec" href="{{ url_for('bulk_import', kind='expenses') }}">Bulk import</a></p>
+<p class="mute">Running costs and equipment: rent, electricity, transport, tools, shipping. Materials you stock up on are <strong>not</strong> expenses — they become order cost when used (see Inventory).</p>
+<form method="get" class="card row"><div><label>Month</label><input type="month" name="month" value="{{ month }}"></div><div style="flex:0"><button class="sec">Show</button></div>
+  <div style="text-align:right"><div class="mute">Total this month</div><div style="font-size:22px"><strong>₱{{ total|money }}</strong></div></div></form>
+<form method="post" action="{{ url_for('expense_save') }}" class="card row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div><label>Date</label><input type="date" name="spent_at" value="{{ today }}" required></div>
+  <div><label>Category</label><input name="category" list="cats" required></div>
+  <div style="flex:2"><label>Description</label><input name="description"></div>
+  <div><label>Amount (₱)</label><input name="amount" type="number" step="any" min="0.01" required></div>
+  <div><label>Paid to (optional)</label><input name="supplier" list="sups"></div><div style="flex:0"><button>Add expense</button></div></form>
+<datalist id="cats">{% for c in cats %}<option value="{{ c }}">{% endfor %}</datalist>
+<datalist id="sups">{% for s in suppliers %}<option value="{{ s.name }}">{% endfor %}</datalist>
+<div class="grid g2">
+<div class="card scroll"><h2>By category</h2><table>{% for c in bycat %}<tr><td>{{ c.category }}</td><td class="r">{{ c.amount|money }}</td></tr>
+{% else %}<tr><td class="mute">Nothing recorded this month.</td></tr>{% endfor %}</table></div></div>
+<div class="card scroll"><h2>Entries</h2><table><tr><th>Date</th><th>Category</th><th>Description</th><th>Paid to</th><th class="r">Amount</th><th></th></tr>
+{% for e in rows %}<tr><td class="nowrap">{{ e.spent_at }}</td><td>{{ e.category }}</td><td>{{ e.description or '' }}</td><td>{{ e.supplier }}</td><td class="r">{{ e.amount|money }}</td>
+<td><details><summary>Edit</summary>
+  <form method="post" action="{{ url_for('expense_save') }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ e.id }}">
+    <div><input type="date" name="spent_at" value="{{ e.spent_at }}" required></div><div><input name="category" list="cats" value="{{ e.category }}" required></div>
+    <div><input name="description" value="{{ e.description or '' }}"></div><div><input name="amount" type="number" step="any" min="0.01" value="{{ e.amount }}" required></div>
+    <div><input name="supplier" list="sups" value="{{ e.supplier }}"></div><div style="flex:0"><button class="sec">Save</button></div></form>
+  <form method="post" action="{{ url_for('expense_delete', eid=e.id) }}" onsubmit="return confirm('Delete this expense?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete</button></form></details></td></tr>
+{% else %}<tr><td colspan="6" class="mute">No expenses in this month.</td></tr>{% endfor %}</table></div>
+{% endblock %}

@@ -1,0 +1,137 @@
+{% extends "base.html" %}{% block title %}Cost per page{% endblock %}
+{% block content %}
+<h1>Cost per page</h1>
+<p class="mute" style="max-width:820px">Works out the ink, toner, drum and electricity cost of one printed or copied page and adds it to every <strong>Print</strong> and <strong>Xerox</strong> order when it goes into production. New printers (Machines tab) and new Print / Xerox products (Products tab) appear here by themselves. Switch any of them off, or type your own value, at any time. Other products are not affected.</p>
+{% set missing = [] %}
+{% for m in machines if m.cm_on %}{% for s in m.supplies if s.enabled and s.per_page == 0 %}{% if missing.append(m.name ~ ' – ' ~ s.label) %}{% endif %}{% endfor %}{% endfor %}
+{% if missing %}<div class="flash warn">Ink / toner cost is not filled in yet for: {{ missing|join(', ') }}. Until then only electricity is charged for those.</div>{% endif %}
+
+<form method="post" action="{{ url_for('cost_per_page_save') }}" id="cpp">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+<div class="card"><h2>1. Settings</h2>
+  <div class="row">
+    <div><label for="rate">Electricity rate (₱ per kWh)</label><input id="rate" name="rate" type="number" step="any" min="0" value="{{ st.rate }}"></div>
+    <div><label for="jobp">Average pages per job</label><input id="jobp" name="jobp" type="number" step="any" min="1" value="{{ '%g'|format(st.jobp) }}"></div>
+    <div><label for="cov_text">Colour: text / light ×</label><input id="cov_text" name="cov_text" type="number" step="any" min="0" value="{{ st.cov.text }}"></div>
+    <div><label for="cov_graphics">Graphics (normal) ×</label><input id="cov_graphics" name="cov_graphics" type="number" step="any" min="0" value="{{ st.cov.graphics }}"></div>
+    <div><label for="cov_photo">Photo / full page ×</label><input id="cov_photo" name="cov_photo" type="number" step="any" min="0" value="{{ st.cov.photo }}"></div>
+  </div>
+  <p class="mute" style="margin:6px 0 0">The average pages per job spreads the laser's warm-up over a job. The colour multipliers scale the colour ink cost per page for light or heavy coverage.</p>
+</div>
+
+<h2 style="margin:18px 0 8px">2. Machines <span class="mute" style="font-size:13px;font-weight:400">(printers from the <a href="{{ url_for('machines_page') }}">Machines</a> tab)</span></h2>
+{% for m in machines %}
+<div class="card mach" data-id="{{ m.id }}" data-laser="{{ 1 if m.laser else 0 }}">
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+    <label style="margin:0"><input type="checkbox" name="m{{ m.id }}_on" class="m-on" {{ 'checked' if m.cm_on }}> <strong>{{ m.name }}</strong></label>
+    <span class="mute">{{ m.code }} · {{ m.kind }}</span><a href="{{ url_for('machine_detail', mid=m.id) }}" class="mute">machine page</a>
+    <span style="margin-left:auto">Electricity <strong>₱<span class="e-out">{{ '%.4f'|format(m.elec) }}</span></strong> per page</span>
+  </div>
+  <div class="row">
+    <div><label>Printing watts</label><input class="w" name="m{{ m.id }}_w" type="number" step="any" min="0" value="{{ m.watts_printing if m.watts_printing is not none }}"></div>
+    <div><label>Real pages per minute</label><input class="ppm" name="m{{ m.id }}_ppm" type="number" step="any" min="0" value="{{ m.ppm if m.ppm is not none }}"></div>
+    <div><label>Warm-up (sec per job)</label><input class="warm" name="m{{ m.id }}_warm" type="number" step="any" min="0" value="{{ '%g'|format(m.warmup_sec or 0) }}"></div>
+    <div><label>Ready watts <span class="mute">(info)</span></label><input name="m{{ m.id }}_wr" type="number" step="any" min="0" value="{{ m.watts_ready if m.watts_ready is not none }}"></div>
+    <div><label>Sleep watts <span class="mute">(info)</span></label><input name="m{{ m.id }}_ws" type="number" step="any" min="0" value="{{ m.watts_sleep if m.watts_sleep is not none }}"></div>
+    <div><label>Type your own ₱/page</label><input class="eo" name="m{{ m.id }}_eo" type="number" step="any" min="0" placeholder="auto" value="{{ m.elec_override if m.elec_override is not none }}"></div>
+  </div>
+  <div class="scroll"><table>
+    <tr><th>Cost part</th><th>Use</th><th class="r">Refill / unit cost (₱)</th><th class="r">Pages it prints</th><th class="r">Type your own ₱/page</th><th class="r">₱ per page</th><th>Hint from machine log</th></tr>
+    {% for s in m.supplies %}<tr class="sup" data-kind="{{ s.kind }}">
+      <td>{{ s.label }}</td><td><input type="checkbox" name="s{{ s.id }}_on" class="s-on" {{ 'checked' if s.enabled }} aria-label="Use {{ s.label }}"></td>
+      <td class="r"><input class="n s-cost" name="s{{ s.id }}_cost" type="number" step="any" min="0" value="{{ '%g'|format(s.cost) }}" style="width:110px"></td>
+      <td class="r"><input class="n s-pages" name="s{{ s.id }}_pages" type="number" step="any" min="0" value="{{ '%g'|format(s.pages) }}" style="width:110px"></td>
+      <td class="r"><input class="n s-ov" name="s{{ s.id }}_ov" type="number" step="any" min="0" placeholder="auto" value="{{ s.override if s.override is not none }}" style="width:100px"></td>
+      <td class="r"><strong>₱<span class="s-out">{{ '%.4f'|format(s.per_page) }}</span></strong></td>
+      <td class="mute">{% if s.hint %}last refills averaged {{ '{:,}'.format(s.hint) }} pages{% else %}—{% endif %}</td></tr>{% endfor %}
+  </table></div>
+</div>
+{% else %}<div class="card"><p class="mute">No printers yet. Add an Inkjet or Laser printer in the Machines tab and it will appear here.</p></div>{% endfor %}
+
+<div class="card scroll"><h2>3. Products</h2>
+  <p class="mute" style="margin-top:0">Pick the machine each product prints on. Pages per unit is how many pages one unit on the order uses (1 for per-page products).</p>
+<table>
+<tr><th>Use</th><th>Product</th><th>Machine</th><th>Mode</th><th>Colour coverage</th><th class="r">Pages / unit</th><th class="r">Ink / toner</th><th class="r">Drum</th><th class="r">Electricity</th><th class="r">Cost per unit</th></tr>
+{% for p in prods %}<tr class="prod" data-ppu="{{ p.pages_per_unit }}">
+<td><input type="checkbox" name="p{{ p.product_id }}_on" class="p-on" {{ 'checked' if p.enabled }} aria-label="Use for {{ p.name }}"></td>
+<td style="min-width:190px">{{ p.name }}<div class="mute" style="font-size:11px">{{ p.category }}</div></td>
+<td><select name="p{{ p.product_id }}_m" class="p-m"><option value="">—</option>{% for id, nm, kd in mach_opts %}<option value="{{ id }}" {{ 'selected' if p.machine_id == id }}>{{ nm }}</option>{% endfor %}</select></td>
+<td><select name="p{{ p.product_id }}_mode" class="p-mode"><option value="bw" {{ 'selected' if p.mode == 'bw' }}>B&amp;W</option><option value="color" {{ 'selected' if p.mode == 'color' }}>Colour</option></select></td>
+<td><select name="p{{ p.product_id }}_cov" class="p-cov">{% for k, lab in coverage %}<option value="{{ k }}" {{ 'selected' if p.coverage == k }}>{{ lab }}</option>{% endfor %}</select></td>
+<td class="r"><input class="n p-ppu" name="p{{ p.product_id }}_ppu" type="number" step="any" min="0.0001" value="{{ '%g'|format(p.pages_per_unit) }}" style="width:70px"></td>
+<td class="r o-ink">{{ '%.4f'|format(p.bd.ink) if p.bd else '—' }}</td><td class="r o-drum">{{ '%.4f'|format(p.bd.drum) if p.bd else '—' }}</td>
+<td class="r o-elec">{{ '%.4f'|format(p.bd.elec) if p.bd else '—' }}</td><td class="r"><strong>₱<span class="o-tot">{{ '%.4f'|format(p.bd.total) if p.bd else '—' }}</span></strong></td></tr>
+{% else %}<tr><td colspan="10" class="mute">No Print or Xerox products yet.</td></tr>{% endfor %}
+</table></div>
+
+<p class="actions"><button>Save and apply</button><span class="mute">Applies to new orders from now on. Existing and imported orders keep their cost.</span></p>
+</form>
+
+{% if others %}<form method="post" action="{{ url_for('cost_per_page_add_product') }}" class="card row noprint"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div style="flex:3"><label>Also charge cost per page on another product</label><select name="product_id">{% for o in others %}<option value="{{ o.id }}">{{ o.category }} — {{ o.name }}</option>{% endfor %}</select></div>
+  <div style="flex:0"><button class="sec">Add product</button></div></form>{% endif %}
+
+<div class="card scroll" id="monthly"><h2>4. Monthly charged to orders</h2>
+<form method="get" class="row" style="margin-bottom:10px"><div style="flex:0"><label for="month">Month</label><input id="month" type="month" name="month" value="{{ month }}"></div><div style="flex:0"><button class="sec">Show</button></div></form>
+<div class="mini-kpis">
+  <div><div class="n">₱{{ ch.ink|money }}</div><div class="l">Ink / toner charged</div></div>
+  <div><div class="n">₱{{ ch.drum|money }}</div><div class="l">Drum charged</div></div>
+  <div><div class="n">₱{{ ch.elec|money }}</div><div class="l">Electricity charged</div></div>
+  <div><div class="n">₱{{ (ch.ink + ch.drum + ch.elec)|money }}</div><div class="l">Total charged to orders</div></div>
+</div>
+<table><tr><th>Machine</th><th class="r">Pages printed</th><th class="r">Ink / toner ₱</th><th class="r">Drum ₱</th><th class="r">Electricity ₱</th><th class="r">Total ₱</th></tr>
+{% for r in mrows %}<tr><td>{{ r.machine }}</td><td class="r">{{ '{:,.0f}'.format(r.pages) }}</td><td class="r">{{ r.ink|money }}</td><td class="r">{{ r.drum|money }}</td><td class="r">{{ r.elec|money }}</td><td class="r"><strong>{{ r.total|money }}</strong></td></tr>
+{% else %}<tr><td colspan="6" class="mute">Nothing charged in this month yet (it is added when a Print or Xerox order goes into production).</td></tr>{% endfor %}</table>
+<h3 style="margin:16px 0 6px;font-size:15px">Compared with what you recorded in Expenses</h3>
+<table><tr><th></th><th class="r">Charged to orders</th><th class="r">Recorded in Expenses</th><th class="r">Not yet charged to orders</th></tr>
+<tr><td>Ink &amp; Supplies (ink / toner / drum)</td><td class="r">{{ (ch.ink + ch.drum)|money }}</td><td class="r">{{ exp_ink|money }}</td><td class="r">{{ [exp_ink - ch.ink - ch.drum, 0]|max|money }}</td></tr>
+<tr><td>Electricity</td><td class="r">{{ ch.elec|money }}</td><td class="r">{{ exp_elec|money }}</td><td class="r">{{ [exp_elec - ch.elec, 0]|max|money }}</td></tr></table>
+<p class="mute" style="margin:8px 0 0">Keep recording your real ink purchases and electric bill in Expenses. In Reports the net profit does <strong>not</strong> subtract them twice: the amount already charged to orders is credited back, and only the rest counts as an expense.</p>
+<h3 style="margin:16px 0 6px;font-size:15px">Last 6 months</h3>
+<table><tr><th>Month</th><th class="r">Ink / toner ₱</th><th class="r">Drum ₱</th><th class="r">Electricity ₱</th></tr>
+{% for mth, i, d, e in trend %}<tr><td><a href="{{ url_for('cost_per_page', month=mth) }}#monthly">{{ mth }}</a></td><td class="r">{{ i|money }}</td><td class="r">{{ d|money }}</td><td class="r">{{ e|money }}</td></tr>{% endfor %}</table>
+</div>
+
+<script>
+(function(){
+  const $ = (r, s) => r.querySelector(s), num = el => { const v = parseFloat(el && el.value); return isNaN(v) ? null : v; };
+  const f4 = v => v.toFixed(4);
+  function calc(){
+    const rate = num(document.getElementById('rate')) || 0, jobp = Math.max(num(document.getElementById('jobp')) || 1, 1);
+    const cov = {text: num(document.getElementById('cov_text')) ?? 0.5, graphics: num(document.getElementById('cov_graphics')) ?? 1, photo: num(document.getElementById('cov_photo')) ?? 2};
+    const M = {};
+    document.querySelectorAll('.mach').forEach(card => {
+      const w = num($(card,'.w')) || 0, ppm = num($(card,'.ppm')) || 0, warm = num($(card,'.warm')) || 0, eo = num($(card,'.eo'));
+      const ps = w * rate / 3600000;
+      const elec = eo !== null ? eo : (w > 0 && ppm > 0 ? ps * (60 / ppm) + ps * warm / jobp : 0);
+      $(card,'.e-out').textContent = f4(elec);
+      const o = {on: $(card,'.m-on').checked, elec: elec, laser: card.dataset.laser === '1'};
+      card.querySelectorAll('.sup').forEach(row => {
+        const ov = num($(row,'.s-ov')), c = num($(row,'.s-cost')) || 0, p = num($(row,'.s-pages')) || 0;
+        const per = ov !== null ? ov : (p > 0 ? c / p : 0);
+        $(row,'.s-out').textContent = f4(per);
+        o[row.dataset.kind] = $(row,'.s-on').checked ? per : 0;
+      });
+      M[card.dataset.id] = o;
+    });
+    document.querySelectorAll('.prod').forEach(row => {
+      const o = M[$(row,'.p-m').value], ppu = num($(row,'.p-ppu')) || 1;
+      let ink = 0, drum = 0, el = 0, ok = !!(o && o.on);
+      if (ok) {
+        if (o.laser) { ink = (o.toner || 0) * ppu; drum = (o.drum || 0) * ppu; }
+        else if ($(row,'.p-mode').value === 'color') ink = (o.ink_color || 0) * ppu * (cov[$(row,'.p-cov').value] ?? 1);
+        else ink = (o.ink_bw || 0) * ppu;
+        el = o.elec * ppu;
+      }
+      $(row,'.o-ink').textContent = ok ? f4(ink) : '—'; $(row,'.o-drum').textContent = ok ? f4(drum) : '—';
+      $(row,'.o-elec').textContent = ok ? f4(el) : '—'; $(row,'.o-tot').textContent = ok ? f4(ink + drum + el) : '—';
+      $(row,'.p-cov').disabled = $(row,'.p-mode').value !== 'color';
+    });
+  }
+  document.getElementById('cpp').addEventListener('input', calc);
+  document.getElementById('cpp').addEventListener('change', calc);
+  calc();
+})();
+</script>
+{% endblock %}

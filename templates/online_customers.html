@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block title %}Online customers{% endblock %}
+{% block content %}
+<h1>Online customers</h1>
+<form class="actions card" method="get"><input name="q" value="{{ q }}" placeholder="Search name, phone or ID" style="flex:1"><button class="sec">Search</button></form>
+<form method="post" action="{{ url_for('online_customer_new') }}" class="card row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div style="flex:2"><label>Add customer</label><input name="name" placeholder="Username or name" required></div>
+  <div><label>Platform</label><select name="platform"><option value="">—</option>{% for s in ['Shopee','Lazada','TikTok','Facebook','Other'] %}<option>{{ s }}</option>{% endfor %}</select></div>
+  <div><label>Phone</label><input name="phone"></div><div style="flex:0"><button>Add</button></div></form>
+<div class="card scroll"><table>
+<tr><th>ID</th><th>Name</th><th>Platform</th><th class="r">Orders</th><th class="r">Sales</th><th class="r">Unpaid</th></tr>
+{% for c in rows %}<tr><td class="mute">{{ c.code }}</td><td><a href="{{ url_for('online_customer', cid=c.id) }}">{{ c.name }}</a>{% if c.is_placeholder %} <span class="pill">shared until names are added</span>{% endif %}</td>
+<td>{{ c.platform or '' }}</td><td class="r">{{ c.orders }}</td><td class="r">{{ c.sales|money }}</td><td class="r {{ 'neg' if c.balance > 0.009 }}">{{ c.balance|money }}</td></tr>
+{% else %}<tr><td colspan="6" class="mute">No customers found.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

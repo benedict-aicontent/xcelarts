@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% block title %}Admin{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<div class="grid g2">
+<form method="post" class="card"><h2>Business settings</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Business name</label><input name="business_name" value="{{ s.business_name }}" style="width:100%">
+  <label>Address</label><input name="business_address" value="{{ s.business_address }}" style="width:100%">
+  <label>Contact</label><input name="business_contact" value="{{ s.business_contact }}" style="width:100%">
+  <label>TIN (printed on receipts)</label><input name="business_tin" value="{{ s.business_tin }}" style="width:100%">
+  <div class="row"><div><label>Down payment before production (%)</label><input name="down_payment_pct" value="{{ s.down_payment_pct }}"></div>
+    <div><label>Tithes rate (% of profit)</label><input name="tithes_rate" value="{{ s.tithes_rate }}"></div></div>
+  <div class="row"><div><label>Staff stock-count limit (₱ per material; bigger differences need an admin)</label><input name="count_limit" value="{{ s.count_limit }}"></div></div>
+  <label><input type="checkbox" name="tithes_enabled" {{ 'checked' if s.tithes_enabled == '1' }}> Enable tithes report &amp; first-Saturday reminder</label>
+  <div class="row"><div><label>Backup folder (blank = data/backups)</label><input name="backup_dir" value="{{ s.backup_dir }}" placeholder="e.g. D:\Backups\XcelArts"></div>
+    <div><label>Keep last N backups</label><input name="keep_backups" value="{{ s.keep_backups }}"></div></div>
+  <p><button>Save settings</button></p></form>
+<div>
+<div class="card"><h2>Backup</h2><p class="mute">A backup runs automatically every day while the server is running. Folder: {{ bdir }}</p>
+  <form method="post" action="{{ url_for('backup_now') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Back up now</button></form>
+  {% for b in backups %}<div class="mute">{{ b }}</div>{% endfor %}</div>
+<div class="card"><h2>Import from Excel</h2><p class="mute">Imports Project, Online Shop and PrintShop sheets. Safe to run again: orders already imported are skipped. A backup is made first.</p>
+  <form method="post" action="{{ url_for('import_excel') }}" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="file" name="file" accept=".xlsx,.xlsm" required> <button>Import</button></form></div>
+</div></div>
+<div class="card scroll"><h2>Users</h2><table><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+{% for u in users %}<tr><td>{{ u.username }}</td><td>{{ u.name }}</td><td>{{ u.role }}</td><td>{{ 'Active' if u.active else 'Disabled' }}</td><td>
+<form method="post" action="{{ url_for('user_update', uid=u.id) }}" class="actions"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input name="password" placeholder="New password" style="width:140px"><button name="action" value="reset" class="sec">Reset password</button>
+{% if u.id != user.id %}<button name="action" value="toggle" class="sec">{{ 'Disable' if u.active else 'Enable' }}</button>{% endif %}</form></td></tr>{% endfor %}</table>
+<h2 style="margin-top:16px">Add user</h2>
+<form method="post" action="{{ url_for('user_new') }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div><label>Username</label><input name="username" required></div><div><label>Name</label><input name="name" required></div>
+<div><label>Temporary password</label><input name="password" required></div>
+<div><label>Role</label><select name="role"><option value="staff">Staff</option><option value="admin">Admin</option></select></div>
+<div style="flex:0"><button>Add</button></div></form></div>
+{% endblock %}

@@ -1,0 +1,72 @@
+{% extends "base.html" %}{% block title %}{{ m.name }}{% endblock %}
+{% block content %}
+{% set admin = user.role == 'admin' %}
+<h1>{{ m.name }} <span class="mute" style="font-size:.6em">{{ m.code }} · {{ m.kind }}</span> <span class="pill">{{ m.status }}</span></h1>
+<div class="grid g4">
+  <div class="card stat"><div class="n">{{ '{:,.0f}'.format(counter) if counter else '—' }}</div><div class="l">Latest page counter</div></div>
+  <div class="card stat"><div class="n">{{ logs|length }}</div><div class="l">Entries in the log</div></div>
+  {% if admin %}<div class="card stat"><div class="n">₱{{ total_cost|money }}</div><div class="l">Recorded maintenance cost</div></div>{% endif %}
+</div>
+{% if admin and cppm %}<p class="card" style="margin:12px 0">Cost per page: <strong>{{ 'on' if cppm.enabled else 'off' }}</strong>{% if cppm.enabled %} · electricity ₱{{ '%.4f'|format(cppelec) }} per page{% endif %}
+  — <a href="{{ url_for('cost_per_page') }}">open Cost per page</a> to change the values or switch it off.</p>{% endif %}
+<div class="grid g2">
+<form method="post" action="{{ url_for('log_add', mid=m.id) }}" class="card"><h2>Record maintenance</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row"><div><label>Date</label><input type="date" name="logged_at" value="{{ today }}" required></div>
+    <div><label>What was done</label><select name="kind" required>{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select></div>
+    <div><label>Detail</label><input name="detail" placeholder="e.g. Magenta, new roller"></div></div>
+  <div class="row"><div><label>Page counter (total)</label><input name="counter_total" type="number" step="any" min="0"></div>
+    <div><label>Done by</label><input name="done_by"></div>
+    {% if admin %}<div><label>Cost (₱)</label><input name="cost" type="number" step="any" min="0"></div>{% endif %}</div>
+  <details><summary class="mute">Counter breakdown (optional)</summary><div class="row">
+    <div><label>Colour copy</label><input name="colour_copy" type="number" step="any" min="0"></div>
+    <div><label>Mono copy</label><input name="mono_copy" type="number" step="any" min="0"></div>
+    <div><label>Print</label><input name="print_count" type="number" step="any" min="0"></div>
+    <div><label>List</label><input name="list_count" type="number" step="any" min="0"></div></div></details>
+  <label>Notes</label><input name="notes" style="width:100%">
+  {% if admin %}<label><input type="checkbox" name="as_expense"> Also record this cost under Expenses (Repairs &amp; Maintenance). Leave unticked for ink refills — ink is already counted through purchases.</label>{% endif %}
+  <p><button>Save entry</button></p></form>
+<div>
+<div class="card"><h2>Reminders</h2>
+  {% for s in scheds %}<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span><strong>{{ s.task }}</strong>
+    <span class="mute">every {% if s.every_days %}{{ s.every_days }} days{% endif %}{% if s.every_days and s.every_pages %} / {% endif %}{% if s.every_pages %}{{ '{:,}'.format(s.every_pages) }} pages{% endif %} · counts: {{ s.log_kind }}</span><br>
+    {% if s.state == 'never' %}<span class="mute">no record yet</span>{% else %}<span class="{{ 'neg' if s.state == 'overdue' }}">{{ {'overdue':'Overdue','soon':'Due soon','ok':'OK'}[s.state] }}</span>
+    <span class="mute">last {{ s.last }}{% if s.days_left is not none %} · {{ s.days_left }} days left{% endif %}{% if s.pages_left is not none %} · {{ s.pages_left }} pages left{% endif %}</span>{% endif %}</span>
+    {% if admin %}<form method="post" action="{{ url_for('schedule_delete', sid=s.id) }}" style="margin:0"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="sec mini" title="Remove">×</button></form>{% endif %}</div>
+  {% else %}<p class="mute">No reminders yet.</p>{% endfor %}
+  {% if admin %}<form method="post" action="{{ url_for('schedule_add', mid=m.id) }}" class="row" style="margin-top:10px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div style="flex:2"><label>Reminder</label><input name="task" placeholder="Head cleaning" required></div>
+    <div><label>Counts when you log</label><select name="log_kind">{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select></div>
+    <div><label>Every (days)</label><input name="every_days" type="number" min="0"></div>
+    <div><label>Every (pages)</label><input name="every_pages" type="number" min="0"></div>
+    <div style="flex:0"><label>&nbsp;</label><button class="sec">Add</button></div></form>{% endif %}</div>
+{% if admin %}<details class="card"><summary><strong>Machine details</strong></summary>
+  <form method="post" action="{{ url_for('machine_edit', mid=m.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% include "_machine_fields.html" %}<p><button class="sec">Save</button></p></form>
+  {% if not logs %}<form method="post" action="{{ url_for('machine_delete', mid=m.id) }}" onsubmit="return confirm('Delete this machine?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete machine</button></form>{% endif %}
+</details>{% endif %}
+</div></div>
+<div class="card scroll"><h2>Maintenance log</h2><table>
+<tr><th>Date</th><th>What</th><th>Detail</th><th class="r">Page counter</th><th class="r">Pages since last refill of this colour</th>{% if admin %}<th class="r">Cost</th>{% endif %}<th>By</th><th>Notes</th>{% if admin %}<th></th>{% endif %}</tr>
+{% for l in logs %}<tr><td class="nowrap">{{ l.logged_at }}</td><td class="nowrap">{{ l.kind }}</td><td>{{ l.detail or '' }}</td>
+  <td class="r">{{ '{:,.0f}'.format(l.counter_total) if l.counter_total is not none else '' }}</td>
+  <td class="r mute">{{ '{:,}'.format(between[l.id]) if l.id in between else '' }}</td>
+  {% if admin %}<td class="r">{{ l.cost|money if l.cost else '' }}</td>{% endif %}
+  <td>{{ l.done_by or l.by_user }}</td><td>{{ l.notes or '' }}</td>
+  {% if admin %}<td><button type="button" class="sec mini" onclick="var r=this.closest('tr').nextElementSibling;r.hidden=!r.hidden">Edit</button></td>{% endif %}</tr>
+{% if admin %}<tr hidden><td colspan="9" style="background:#f6f8fb">
+  <form method="post" action="{{ url_for('log_edit', lid=l.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row"><div><label>Date</label><input type="date" name="logged_at" value="{{ l.logged_at }}" required></div>
+    <div><label>What</label><select name="kind">{% for k in kinds %}<option {{ 'selected' if k == l.kind }}>{{ k }}</option>{% endfor %}</select></div>
+    <div><label>Detail</label><input name="detail" value="{{ l.detail or '' }}"></div>
+    <div><label>Counter</label><input name="counter_total" type="number" step="any" value="{{ '%g'|format(l.counter_total) if l.counter_total is not none else '' }}"></div>
+    <div><label>Cost</label><input name="cost" type="number" step="any" min="0" value="{{ l.cost }}"></div>
+    <div><label>By</label><input name="done_by" value="{{ l.done_by or '' }}"></div>
+    <div><label>Notes</label><input name="notes" value="{{ l.notes or '' }}"></div>
+    <div style="flex:0"><label>&nbsp;</label><button>Save</button></div></div>
+  <input type="hidden" name="colour_copy" value="{{ '%g'|format(l.colour_copy) if l.colour_copy is not none else '' }}"><input type="hidden" name="mono_copy" value="{{ '%g'|format(l.mono_copy) if l.mono_copy is not none else '' }}">
+  <input type="hidden" name="print_count" value="{{ '%g'|format(l.print_count) if l.print_count is not none else '' }}"><input type="hidden" name="list_count" value="{{ '%g'|format(l.list_count) if l.list_count is not none else '' }}"></form>
+  <form method="post" action="{{ url_for('log_delete', lid=l.id) }}" onsubmit="return confirm('Delete this entry?')" style="margin-top:6px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger mini">Delete entry</button></form>
+</td></tr>{% endif %}
+{% else %}<tr><td colspan="9" class="mute">Nothing recorded yet.</td></tr>{% endfor %}</table></div>
+{% endblock %}

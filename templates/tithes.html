@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}Tithes{% endblock %}
+{% block content %}
+<h1>Tithes report — {{ t.label }}</h1>
+<p class="mute">Due every first Saturday of the month (this month: {{ first_sat.strftime('%A, %b %d') }}). Covers orders fully paid in the month,
+  tithes = {{ '%g'|format(t.rate) }}% of (amount − cost), same as your Excel.</p>
+<form method="get" class="card row noprint"><div><label>Month</label><input type="month" name="month" value="{{ t.month }}"></div>
+  <div style="flex:0"><button>Show</button></div>
+  <div style="flex:0"><a class="btn sec" href="{{ url_for('tithes_export', month=t.month) }}">Excel</a></div></form>
+<div class="grid g4">
+  <div class="card stat"><div class="n">₱{{ t.total|money }}</div><div class="l">Total tithes for {{ t.label }}</div></div>
+  <div class="card stat"><div class="n">₱{{ t.set_aside|money }}</div><div class="l">Already set aside</div></div>
+  <div class="card stat"><div class="n {{ 'neg' if t.pending }}">₱{{ t.pending|money }}</div><div class="l">Still to set aside</div></div>
+  <div class="card stat"><div class="n">₱{{ t.profit|money }}</div><div class="l">Profit on ₱{{ t.revenue|money }} sales (shop ₱{{ t.shop_total|money }} + online ₱{{ t.online_total|money }} tithes)</div></div>
+</div>
+{% if t.pending_cost %}<div class="flash warn">{{ t.pending_cost }} order(s) in this month have no cost entered yet, so their tithes are overstated. Fix them from the order page.</div>{% endif %}
+<form method="post" action="{{ url_for('tithes_mark') }}" class="card scroll">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="month" value="{{ t.month }}">
+  <table><tr><th></th><th>Paid</th><th>Order</th><th>Source</th><th>Customer</th><th>Category</th><th class="r">Amount</th><th class="r">Cost</th><th class="r">Profit</th><th class="r">Tithes</th><th>Set aside</th></tr>
+  {% for r in t.rows %}<tr><td><input type="checkbox" name="order_id" value="{{ r.key }}"></td><td class="nowrap">{{ r.paid_in_full_at }}</td>
+  <td><a href="{{ url_for('online_order_detail' if r.src == 'online' else 'order_detail', oid=r.id) }}">{{ r.order_no }}</a></td><td>{{ 'Online' if r.src == 'online' else 'Shop' }}</td><td>{{ r.customer }}</td><td>{{ r.category or '' }}</td>
+  <td class="r">{{ r.total|money }}</td><td class="r">{{ r.cost|money }}{% if r.cost_pending %} ⚠{% endif %}</td><td class="r">{{ r.profit|money }}</td>
+  <td class="r">{{ r.tithe|money }}</td><td>{{ 'Yes' if r.tithe_set_aside else 'No' }}</td></tr>
+  {% else %}<tr><td colspan="11" class="mute">No fully-paid orders in this month.</td></tr>{% endfor %}
+  {% if t.rows %}<tr class="total"><td colspan="6">Total</td><td class="r">{{ t.revenue|money }}</td><td></td><td class="r">{{ t.profit|money }}</td><td class="r">{{ t.total|money }}</td><td></td></tr>{% endif %}</table>
+  {% if t.rows %}<p class="actions noprint"><button name="action" value="set">Mark selected as set aside</button>
+    <button name="action" value="all" class="sec">Mark ALL as set aside</button>
+    <button name="action" value="unmark" class="sec">Unmark selected</button></p>{% endif %}
+</form>
+{% endblock %}

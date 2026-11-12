@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}{{ payment.ar_no }}{% endblock %}
+{% block content %}
+<p class="noprint actions"><button onclick="window.print()">Print</button>
+  <a class="btn sec" href="{{ url_for('receipt_pdf', pid=payment.id) }}">PDF</a>
+  <a class="btn sec" href="{{ url_for('order_detail', oid=order.id) }}">Back to order</a></p>
+<div class="card" style="max-width:560px;margin:auto">
+  <div style="text-align:center"><h1 style="margin:0">{{ biz.business_name }}</h1>
+    {% if biz.business_address %}<div class="mute">{{ biz.business_address }}</div>{% endif %}
+    {% if biz.business_contact %}<div class="mute">{{ biz.business_contact }}</div>{% endif %}
+    <div class="mute">{% if biz.business_tin %}TIN: {{ biz.business_tin }} · {% endif %}NON-VAT</div>
+    <h2 style="margin-top:14px">ACKNOWLEDGEMENT RECEIPT{% if payment.voided %} (VOID){% endif %}</h2></div>
+  <table>
+    <tr><td class="mute">AR No.</td><td>{{ payment.ar_no }}</td><td class="mute">Date</td><td>{{ payment.paid_at[:10] }}</td></tr>
+    <tr><td class="mute">Received from</td><td>{{ order.customer }}</td><td class="mute">Order #</td><td>{{ order.order_no }}</td></tr>
+    <tr><td class="mute">Payment</td><td>{{ method_label }}{% if payment.reference_no %} · {{ payment.reference_no }}{% endif %}</td><td class="mute">Received by</td><td>{{ received_by }}</td></tr>
+  </table>
+  <table style="margin-top:12px"><tr><th>Description</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th></tr>
+    {% for i in items %}<tr><td>{{ i.description or i.legacy_type }}</td><td class="r">{{ '%g'|format(i.qty) }}</td><td class="r">{{ i.unit_price|money }}</td><td class="r">{{ i.line_total|money }}</td></tr>{% endfor %}
+    {% if order.discount %}<tr><td colspan="3">Discount</td><td class="r">-{{ order.discount|money }}</td></tr>{% endif %}
+    <tr class="total"><td colspan="3">Order total</td><td class="r">₱{{ order.total|money }}</td></tr>
+    <tr><td colspan="3">Previously paid</td><td class="r">₱{{ prior_paid|money }}</td></tr>
+    <tr class="total"><td colspan="3">AMOUNT RECEIVED NOW</td><td class="r">₱{{ payment.amount|money }}</td></tr>
+    <tr><td colspan="3">Balance remaining</td><td class="r">₱{{ balance_after|money }}</td></tr></table>
+  <div style="display:flex;justify-content:space-between;margin-top:46px;text-align:center">
+    <div style="width:44%;border-top:1px solid;padding-top:4px">Customer signature</div>
+    <div style="width:44%;border-top:1px solid;padding-top:4px">Authorized signature</div></div>
+  <p class="mute" style="text-align:center;font-size:12px;margin-top:18px">This is an acknowledgement of payment received. It is not an official BIR invoice.</p>
+</div>
+{% endblock %}

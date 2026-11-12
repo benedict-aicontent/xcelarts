@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block title %}New material{% endblock %}
+{% block content %}
+<h1>New material</h1>
+<form method="post" class="card" style="max-width:640px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="row"><div style="flex:3"><label>Name (e.g. Bond Paper A4, Sublimation Mug 11oz)</label><input name="name" required></div>
+    <div><label>Counted in (unit)</label><input name="unit" value="pcs" list="units"></div>
+    <div><label>Warn me when stock is at or below</label><input name="reorder_level" type="number" step="any" min="0" value="0"></div></div>
+  <label><input type="checkbox" name="overhead"> Overhead allowance (cost only, no stock count)</label>
+  <datalist id="units"><option>pcs</option><option>sheets</option><option>ml</option><option>m</option><option>roll</option></datalist>
+  <h2 style="margin-top:16px">First purchase (optional)</h2>
+  <p class="mute">Enter what one pack costs. Example: 1 ream of 500 sheets for ₱250 → packs 1, units per pack 500, price per pack 250.</p>
+  <div class="row"><div><label>Date</label><input type="date" name="date" value="{{ today }}"></div>
+    <div><label>Supplier / store</label><input name="supplier" list="sups"></div><div><label>Brand</label><input name="brand"></div></div>
+  <datalist id="sups">{% for s in suppliers %}<option value="{{ s.name }}">{% endfor %}</datalist>
+  <div class="row"><div><label>Packs bought</label><input name="packs" type="number" step="any" min="0" value="1"></div>
+    <div><label>Units per pack</label><input name="units_per_pack" type="number" step="any" min="0" value="1"></div>
+    <div><label>Price per pack (₱)</label><input name="price_per_pack" type="number" step="any" min="0"></div></div>
+  <p class="actions"><button>Save material</button><a class="btn sec" href="{{ url_for('inventory_page') }}">Cancel</a></p>
+</form>
+{% endblock %}

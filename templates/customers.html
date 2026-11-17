@@ -1,6 +1,8 @@
 {% extends "base.html" %}{% block title %}Customers{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 <h1>Customers</h1>
+<p class="actions">{{ export_btns("customers") }}</p>
 <form class="actions card" method="get"><input name="q" value="{{ q }}" placeholder="Search name or phone" style="flex:1">
   <button class="sec">Search</button><a class="btn" href="{{ url_for('customer_form') }}">+ New customer</a></form>
 <div class="card scroll"><table>

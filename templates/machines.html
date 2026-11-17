@@ -1,8 +1,9 @@
 {% extends "base.html" %}{% block title %}Machines{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 {% set admin = user.role == 'admin' %}
 <h1>Machines</h1>
-<p class="actions">{% if admin %}<a class="btn" href="{{ url_for('machine_new') }}">+ Add machine</a>{% endif %}</p>
+<p class="actions">{% if admin %}<a class="btn" href="{{ url_for('machine_new') }}">+ Add machine</a>{% endif %}{{ export_btns("machines") }}</p>
 {% if due %}<div class="flash warn"><strong>Needs attention:</strong>
   {% for r in due %}<div><a href="{{ url_for('machine_detail', mid=r.machine_id) }}">{{ r.machine }}</a> — {{ r.task }}:
   {{ 'overdue' if r.state == 'overdue' else 'due soon' }}{% if r.days_left is not none %} ({{ r.days_left }} days){% endif %}{% if r.pages_left is not none %} ({{ r.pages_left }} pages){% endif %}</div>{% endfor %}</div>{% endif %}

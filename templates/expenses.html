@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% block title %}Expenses{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 <h1>Expenses — {{ label }}</h1>
-<p class="actions"><a class="btn sec" href="{{ url_for('bulk_import', kind='expenses') }}">Bulk import</a></p>
+<p class="actions"><a class="btn sec" href="{{ url_for('bulk_import', kind='expenses') }}">Bulk import</a>{{ export_btns("expenses") }}{% if user.role == 'admin' %}<a class="btn sec" href="{{ export_url('expenses', 'xlsx', month='all') }}">Export all months</a>{% endif %}</p>
 <p class="mute">Running costs and equipment: rent, electricity, transport, tools, shipping. Materials you stock up on are <strong>not</strong> expenses — they become order cost when used (see Inventory).</p>
 <form method="get" class="card row"><div><label>Month</label><input type="month" name="month" value="{{ month }}"></div><div style="flex:0"><button class="sec">Show</button></div>
   <div style="text-align:right"><div class="mute">Total this month</div><div style="font-size:22px"><strong>₱{{ total|money }}</strong></div></div></form>

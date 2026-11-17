@@ -60,7 +60,10 @@ def _material_name(item, thickness, size):
 
 def _load(path, sheet, header):
     wb = xl.Workbook(path)
-    t = wb.table(sheet, header)
+    try:
+        t = wb.table(sheet, header)
+    finally:
+        wb.close()      # always release the file (Windows cannot delete a file that is still open)
     rows = []
     for i, r in t.rows:
         if all(xl.isna(v) for v in r.values()):
@@ -70,7 +73,6 @@ def _load(path, sheet, header):
             continue
         r["Date"] = d
         rows.append((i, r))
-    wb.close()
     return xl.Table(t.columns, rows)
 
 
@@ -187,15 +189,19 @@ class Importer:
     def _sheets(self):
         if not hasattr(self, "_sheet_names"):
             wb = xl.Workbook(self.path)
-            self._sheet_names = wb.sheet_names
-            wb.close()
+            try:
+                self._sheet_names = wb.sheet_names
+            finally:
+                wb.close()
         return self._sheet_names
 
     def _table(self, sheet):
         """A sheet as a Table with its Date column converted to datetimes (None when blank or not a date)."""
         wb = xl.Workbook(self.path)
-        t = wb.table(sheet, 0)
-        wb.close()
+        try:
+            t = wb.table(sheet, 0)
+        finally:
+            wb.close()
         if "Date" in t.columns:
             for _, r in t.rows:
                 r["Date"] = xl.to_dt(r["Date"])

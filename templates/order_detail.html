@@ -20,6 +20,7 @@
     {% if o.status not in ('Cancelled','Released') and (is_admin or o.status in ('Quotation','Confirmed')) %}
       <a class="btn sec" href="{{ url_for('order_form', oid=o.id) }}">Edit</a>{% endif %}
   </div>
+  {% if next_status == 'In Production' and need_dp == 0 %}<p class="mute">No down payment is needed for the products in this order.</p>{% endif %}
   {% if next_status == 'In Production' and not dp_ok %}
     <p class="neg">Needs {{ '%g'|format(pct) }}% down payment (₱{{ need_dp|money }}) before production.
     {% if is_admin %}<details><summary>Admin override</summary>

@@ -62,7 +62,9 @@ CREATE TABLE IF NOT EXISTS products(
   min_qty INTEGER NOT NULL DEFAULT 1,
   notes TEXT,
   active INTEGER NOT NULL DEFAULT 1,
-  sort_order INTEGER NOT NULL DEFAULT 0);
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  needs_down_payment INTEGER NOT NULL DEFAULT 1,
+  description TEXT);
 
 CREATE TABLE IF NOT EXISTS orders(
   id INTEGER PRIMARY KEY,
@@ -254,7 +256,16 @@ CREATE TABLE IF NOT EXISTS online_products(
   unit_price REAL NOT NULL DEFAULT 0,
   notes TEXT,
   active INTEGER NOT NULL DEFAULT 1,
-  sort_order INTEGER NOT NULL DEFAULT 0);
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  pricing_type TEXT NOT NULL DEFAULT 'fixed',
+  min_qty INTEGER NOT NULL DEFAULT 1,
+  description TEXT);
+
+CREATE TABLE IF NOT EXISTS online_product_materials(   -- recipe of an online product (same idea as product_materials)
+  product_id INTEGER NOT NULL REFERENCES online_products(id) ON DELETE CASCADE,
+  material_id INTEGER NOT NULL REFERENCES materials(id),
+  qty_per_unit REAL NOT NULL,
+  PRIMARY KEY(product_id, material_id));
 
 CREATE TABLE IF NOT EXISTS online_orders(
   id INTEGER PRIMARY KEY,
@@ -276,6 +287,7 @@ CREATE TABLE IF NOT EXISTS online_orders(
   notes TEXT,
   paid_in_full_at TEXT,
   tithe_set_aside INTEGER NOT NULL DEFAULT 0,
+  materials_deducted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')));
 CREATE INDEX IF NOT EXISTS ix_oo_date ON online_orders(order_date);
 CREATE INDEX IF NOT EXISTS ix_oo_customer ON online_orders(customer_id);
@@ -341,6 +353,17 @@ CREATE TABLE IF NOT EXISTS cpp_items(         -- the overhead material that carr
   UNIQUE(machine_id, part));
 CREATE TABLE IF NOT EXISTS cpp_recipe(        -- recipe lines owned by Cost per page
   product_id INTEGER NOT NULL, material_id INTEGER NOT NULL, PRIMARY KEY(product_id, material_id));
+CREATE TABLE IF NOT EXISTS cpp_online_products(   -- same as cpp_products, for online products
+  product_id INTEGER PRIMARY KEY REFERENCES online_products(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  machine_id INTEGER REFERENCES machines(id),
+  mode TEXT NOT NULL DEFAULT 'bw',
+  coverage TEXT NOT NULL DEFAULT 'graphics',
+  pages_per_unit REAL NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS cpp_online_recipe(
+  product_id INTEGER NOT NULL, material_id INTEGER NOT NULL, PRIMARY KEY(product_id, material_id));
+CREATE TABLE IF NOT EXISTS cpp_skip(            -- products the owner removed from Cost per page (sync must not add them back)
+  kind TEXT NOT NULL, product_id INTEGER NOT NULL, PRIMARY KEY(kind, product_id));
 CREATE TABLE IF NOT EXISTS stock_outs(
   id INTEGER PRIMARY KEY,
   code TEXT UNIQUE,
@@ -406,45 +429,143 @@ DEFAULT_SETTINGS = {
     "ar_next": "1",
 }
 
-# (category, name, pricing_type, price, min_qty, notes) -- from the "Pricing" sheet
+# Walk-in catalog: (category, name, pricing_type, price, min_qty, notes, description). From the restructured workbook and price list.
 SEED_PRODUCTS = [
-    ("Print", "Print Short (Letter) Colored", "per_page", 10, 1, "x2 for back-to-back"),
-    ("Print", "Print Short (Letter) B&W", "per_page", 5, 1, "x2 for back-to-back"),
-    ("Print", "Print A4 Colored", "per_page", 11, 1, "x2 for back-to-back"),
-    ("Print", "Print A4 B&W", "per_page", 6, 1, "x2 for back-to-back"),
-    ("Print", "Print Long (Legal) Colored", "per_page", 12, 1, "x2 for back-to-back"),
-    ("Print", "Print Long (Legal) B&W", "per_page", 7, 1, "x2 for back-to-back"),
-    ("Xerox", "Copy Short (Letter) Colored", "per_page", 5, 1, "x2 for back-to-back"),
-    ("Xerox", "Copy Short (Letter) B&W", "per_page", 3, 1, "x2 for back-to-back"),
-    ("Xerox", "Copy A4 Colored", "per_page", 6, 1, "x2 for back-to-back"),
-    ("Xerox", "Copy A4 B&W", "per_page", 4, 1, "x2 for back-to-back"),
-    ("Xerox", "Copy Long (Legal) B&W", "per_page", 5, 1, "Colored not available"),
-    ("Rush Id", "Rush ID Set 1 (12pcs 1x1)", "set", 30, 1, None),
-    ("Rush Id", "Rush ID Set 2 (2pcs 2x2, 4pcs 1x1)", "set", 30, 1, None),
-    ("Rush Id", "Rush ID Set 3 (11pcs Passport Size)", "set", 50, 1, None),
-    ("Rush Id", "Rush ID Set 4 (4pcs 2x2, 8pcs 1x1)", "set", 50, 1, None),
-    ("Rush Id", "Rush ID Set 5 (6pcs 2x2)", "set", 50, 1, None),
-    ("Photo", "Photo Print A4", "per_piece", 50, 1, None),
-    ("Photo", "Photo Print 5R", "per_piece", 40, 1, None),
-    ("Photo", "Photo Print 4R", "per_piece", 30, 1, None),
-    ("Photo", "Photo Print 3R", "per_piece", 20, 1, None),
-    ("Laminate", "Laminate A4", "per_piece", 50, 1, None),
-    ("Laminate", "Laminate 5R", "per_piece", 45, 1, None),
-    ("Laminate", "Laminate 4R", "per_piece", 40, 1, None),
-    ("Laminate", "Laminate 3R", "per_piece", 35, 1, None),
-    ("Laminate", "Laminate ID Size", "per_piece", 30, 1, None),
-    ("Ref Magnet", "Magnetic Photo A4", "per_piece", 250, 1, None),
-    ("Ref Magnet", "Magnetic Photo 5R", "per_piece", 125, 10, "min. 10pcs"),
-    ("Ref Magnet", "Magnetic Photo 4R", "per_piece", 80, 15, "min. 15pcs"),
-    ("Ref Magnet", "Magnetic Photo 3R", "per_piece", 60, 20, "min. 20pcs"),
-    ("Ref Magnet", "Magnetic Photo ATM Size (min 50)", "per_piece", 25, 50, "min. 50pcs"),
-    ("Ref Magnet", "Magnetic Photo ATM Size (min 20)", "per_piece", 30, 20, "min. 20pcs"),
-    ("Scan", "Scan", "per_page", 10, 1, None),
-    ("Typing Job", "Typing Job", "per_page", 30, 1, None),
-    ("Calendar", "Commercial Calendar (6 pages, bond paper)", "per_piece", 35, 20, "min. 20pcs"),
-    ("Calendar", "A3 Calendar (A4 size, 12 pages)", "per_piece", 130, 1, None),
-    ("Calendar", "Desk Calendar (21x10.5cm)", "per_piece", 110, 1, None),
+    ('Print', 'Print A3 B&W', 'per_page', 15, 1, 'x2 for back-to-back', 'A3 Black & White'),
+    ('Print', 'Print A3 Colored', 'per_page', 20, 1, 'x2 for back-to-back', 'A3 Colored'),
+    ('Print', 'Print A4 B&W', 'per_page', 7, 1, 'x2 for back-to-back', 'A4 Black & White'),
+    ('Print', 'Print A4 Colored', 'per_page', 11, 1, 'x2 for back-to-back', 'A4 Colored'),
+    ('Print', 'Print A5 B&W', 'per_page', 4, 1, 'x2 for back-to-back', 'A5 Black & White'),
+    ('Print', 'Print A5 Colored', 'per_page', 8, 1, 'x2 for back-to-back', 'A5 Colored'),
+    ('Print', 'Print Letter B&W', 'per_page', 5, 1, 'x2 for back-to-back', 'Letter Black & White'),
+    ('Print', 'Print Letter Colored', 'per_page', 10, 1, 'x2 for back-to-back', 'Letter Colored'),
+    ('Print', 'Print Long B&W', 'per_page', 7, 1, 'x2 for back-to-back', 'Long Black & White'),
+    ('Print', 'Print Long Colored', 'per_page', 12, 1, 'x2 for back-to-back', 'Long Colored'),
+    ('Print', 'Print Only B&W', 'per_page', 3, 1, 'x2 for back-to-back', 'Only Black & White'),
+    ('Print', 'Print Only Colored', 'per_page', 6, 1, 'x2 for back-to-back', 'Only Colored'),
+    ('Xerox', 'Xerox A3 B&W', 'per_page', 10, 1, 'x2 for back-to-back', 'Copy A3 Black & White'),
+    ('Xerox', 'Xerox A3 Colored', 'per_page', 15, 1, 'x2 for back-to-back', 'Copy A3 Colored'),
+    ('Xerox', 'Xerox A4 B&W', 'per_page', 4, 1, 'x2 for back-to-back', 'Copy A4 Black & White'),
+    ('Xerox', 'Xerox A4 Colored', 'per_page', 8, 1, 'x2 for back-to-back', 'Copy A4 Colored'),
+    ('Xerox', 'Xerox Long B&W', 'per_page', 5, 1, 'x2 for back-to-back', 'Copy Long Black & White'),
+    ('Xerox', 'Xerox Long Colored', 'per_page', 10, 1, 'x2 for back-to-back', 'Copy Long Colored'),
+    ('Xerox', 'Xerox Short B&W', 'per_page', 3, 1, 'x2 for back-to-back', 'Copy Short Black & White'),
+    ('Xerox', 'Xerox Short Colored', 'per_page', 7, 1, 'x2 for back-to-back', 'Copy Short Colored'),
+    ('Photo', 'Print Photo Paper 3R', 'per_piece', 20, 1, None, 'Photo Paper 3R'),
+    ('Photo', 'Print Photo Paper 4R', 'per_piece', 30, 1, None, 'Photo Paper 4R'),
+    ('Photo', 'Print Photo Paper 5R', 'per_piece', 40, 1, None, 'Photo Paper 5R'),
+    ('Photo', 'Print Photo Paper A3', 'per_piece', 80, 1, None, 'Photo Paper A3'),
+    ('Photo', 'Print Photo Paper A4', 'per_piece', 60, 1, None, 'Photo Paper A4'),
+    ('Rush Id', 'Set 1', 'set', 40, 1, None, 'Set 1 1x1 12s 3R'),
+    ('Rush Id', 'Set 2', 'set', 40, 1, None, 'Set 2 2x2 2s, 1x1 4s 3R'),
+    ('Rush Id', 'Set 3', 'set', 60, 1, None, 'Set 3 Passport Size 5R'),
+    ('Rush Id', 'Set 4', 'set', 60, 1, None, 'Set 4 2x2 4s, 1x1 8s'),
+    ('Rush Id', 'Set 5', 'set', 60, 1, None, 'Set 5 2x2 6s'),
+    ('Rush Id', 'Rush Id (Customize)', 'set', 0, 1, None, 'Rush Id (Customize)'),
+    ('Laminate', 'Laminate ID', 'per_piece', 30, 1, None, 'Laminate ID'),
+    ('Laminate', 'Laminate 3R', 'per_piece', 35, 1, None, 'Laminate 3R'),
+    ('Laminate', 'Laminate 4R', 'per_piece', 40, 1, None, 'Laminate 4R'),
+    ('Laminate', 'Laminate 5R', 'per_piece', 45, 1, None, 'Laminate 5R'),
+    ('Laminate', 'Laminate A4', 'per_piece', 60, 1, None, 'Laminate A4'),
+    ('Laminate', 'Laminate A4 125micron', 'per_piece', 50, 1, None, 'Laminate A4 125micron'),
+    ('Laminate', 'Laminate Short 125micron', 'per_piece', 40, 1, None, 'Laminate Short 125micron'),
+    ('Laminate', 'Laminate (Others)', 'per_piece', 0, 1, None, 'Laminate (Others)'),
+    ('Others (Services)', 'Layout', 'per_piece', 150, 1, None, 'Layout'),
+    ('Others (Services)', 'Scan', 'per_page', 10, 1, None, 'Scan'),
+    ('Others (Services)', 'Typing Job', 'per_page', 30, 1, None, 'Typing Job'),
+    ('Consumable Sales', 'Sale Eyelet', 'per_piece', 5, 1, None, 'Sale Eyelet'),
+    ('Consumable Sales', 'Sale Long', 'per_piece', 2, 1, None, 'Sale Long'),
+    ('Consumable Sales', 'Sale Short', 'per_piece', 1, 1, None, 'Sale Short'),
+    ('Consumable Sales', 'Sale Tape', 'per_piece', 40, 1, None, 'Sale Tape'),
+    ('Customize', 'Calling Card', 'set', 250, 1, None, 'Calling Card'),
+    ('Customize', 'Customize T-shirt', 'per_piece', 250, 20, None, 'Customize T-shirt'),
+    ('Customize', 'Customize Cake Toppers', 'custom', 200, 1, None, 'Customize Cake Toppers'),
+    ('Customize', 'Customize Sintra', 'per_piece', 180, 1, None, 'Customize Sintra'),
+    ('Customize', 'Customize Invitation', 'per_piece', 0, 10, None, 'Customize Invitation'),
+    ('Customize', 'Customize Mouse Pad', 'per_piece', 30, 20, None, 'Customize Mouse Pad'),
+    ('Customize', 'Customize Mug', 'per_piece', 110, 20, None, 'Customize Mug'),
+    ('Customize', 'Customize Souvenir', 'custom', 0, 1, None, 'Customize Souvenir'),
+    ('Customize', 'Customize (Others)', 'custom', 0, 1, None, 'Customize (Others)'),
+    ('Magnetic Photo', 'Ref Magnet A4', 'per_piece', 250, 1, None, 'A4'),
+    ('Magnetic Photo', 'Ref Magnet 5R', 'per_piece', 125, 10, None, '5R'),
+    ('Magnetic Photo', 'Ref Magnet 4R', 'per_piece', 80, 15, None, '4R'),
+    ('Magnetic Photo', 'Ref Magnet 3R', 'per_piece', 60, 20, None, '3R'),
+    ('Magnetic Photo', 'Ref Magnet ATM Size', 'per_piece', 30, 20, 'PHP 25 each for 50 pcs or more', 'ATM Size'),
+    ('Magnetic Photo', 'Ref Magnet with Glass Case', 'per_piece', 35, 20, None, 'Glass Case'),
+    ('Magnetic Photo', 'Ref Magnet (Customize)', 'per_piece', 0, 1, None, 'Ref Magnet (Customize)'),
+    ('Notebook', 'Notebook A4', 'per_piece', 0, 1, None, 'Notebook A4'),
+    ('Notebook', 'Notebook A5', 'per_piece', 0, 1, None, 'Notebook A5'),
+    ('Notebook', 'Notebook A6', 'per_piece', 0, 1, None, 'Notebook A6'),
+    ('Notebook', 'Notebook Gcash', 'per_piece', 0, 1, None, 'Notebook Gcash'),
+    ('Notebook', 'Notebook Recipe', 'per_piece', 195, 1, None, 'Notebook Recipe'),
+    ('Notebook', 'Notebook Daily Planner', 'per_piece', 180, 1, None, 'Notebook Daily Planner'),
+    ('Notebook', 'Notebook Weekly Planner', 'per_piece', 220, 1, None, 'Notebook Weekly Planner'),
+    ('Notebook', 'Notebook (Customize)', 'per_piece', 0, 1, None, 'Notebook (Customize)'),
+    ('Notepad', 'Notepad A5', 'per_piece', 130, 1, None, 'Notepad A5'),
+    ('Notepad', 'Notepad A6', 'per_piece', 70, 1, None, 'Notepad A6'),
+    ('Notepad', 'Notepad (Customize)', 'per_piece', 0, 1, None, 'Notepad (Customize)'),
+    ('Sticker', 'Print Photo Sticker A3', 'per_piece', 110, 1, None, 'Print Photo Sticker A3'),
+    ('Sticker', 'Print Photo Sticker A4', 'per_piece', 80, 1, None, 'Print Photo Sticker A4'),
+    ('Calendar', 'Commercial A3', 'per_piece', 40, 1, None, 'Commercial A3'),
+    ('Calendar', 'Commercial A4', 'per_piece', 30, 1, None, 'Commercial A4'),
+    ('Calendar', 'Ring Binded A3', 'per_piece', 80, 1, None, 'Ring Binded A3'),
+    ('Calendar', 'Ring Binded A4', 'per_piece', 70, 1, None, 'Ring Binded A4'),
+    ('Calendar', 'Ring Binded A5', 'per_piece', 60, 1, None, 'Ring Binded A5'),
+    ('Calendar', 'Desk Calendar A5', 'per_piece', 80, 1, None, 'Desk Calendar A5'),
+    ('Calendar', 'Others (Customize)', 'per_piece', 0, 1, None, 'Others (Customize)'),
 ]
+
+# Online catalog: (category, name, pricing_type, price, min_qty, description). From the restructured workbook and price list.
+SEED_ONLINE_PRODUCTS = [
+    ('Bundle', 'Bundle 1 Gcash', 'fixed', 0, 1, 'Gcash Notebook + Slip'),
+    ('Bundle', 'Bundle 1 Gcash Portrait', 'fixed', 0, 1, 'Gcash Notebook + Slip'),
+    ('Bundle', 'Bundle 2 Maya', 'fixed', 0, 1, 'Maya Notebook + Slip'),
+    ('Bundle', 'Bundle 2 Maya Portrait', 'fixed', 0, 1, 'Maya Notebook + Slip'),
+    ('Bundle', 'Bundle 3 Gcash + Maya', 'fixed', 0, 1, 'Gcash Maya Notebook + Slip'),
+    ('Bundle', 'Bundle 3 Gcash + Maya Portrait', 'fixed', 0, 1, 'Gcash Maya Notebook + Slip'),
+    ('Laminate', 'Laminated Chart', 'fixed', 0, 1, 'Chart A4'),
+    ('Notebook', 'Daily Planner A5 100s', 'fixed', 0, 1, 'Planner/Journal A5 100s'),
+    ('Notebook', 'Daily Planner A5 50s', 'fixed', 0, 1, 'Planner/Journal A5 50s'),
+    ('Notebook', 'Daily Planner A5 80s', 'fixed', 0, 1, 'Planner/Journal A5 80s'),
+    ('Notebook', 'Daily Planner A6 60s', 'fixed', 0, 1, 'Planner/Journal A6 60s'),
+    ('Notebook', 'Daily Planner A6 100s', 'fixed', 0, 1, 'Planner/Journal A6 100s'),
+    ('Notebook', 'Daily Planner A6 200s', 'fixed', 0, 1, 'Planner/Journal A6 200s'),
+    ('Notebook', 'Notebook Gcash', 'fixed', 0, 1, 'Gcash Notebook'),
+    ('Notebook', 'Notebook Gcash + Maya', 'fixed', 0, 1, 'Gcash Maya Notebook'),
+    ('Notebook', 'Notebook Gcash + Maya Portrait', 'fixed', 0, 1, 'Gcash Maya Notebook'),
+    ('Notebook', 'Notebook Gcash Portrait', 'fixed', 0, 1, 'Gcash Notebook'),
+    ('Notebook', 'Notebook Maya', 'fixed', 0, 1, 'Maya Notebook'),
+    ('Notebook', 'Notebook Maya Portrait', 'fixed', 0, 1, 'Maya Notebook'),
+    ('Notebook', 'Notebook Recipe Layout 1', 'fixed', 0, 1, 'Recipe Layout 1'),
+    ('Notebook', 'Notebook Recipe Layout 2', 'fixed', 0, 1, 'Recipe Layout 2'),
+    ('Notebook', 'Notebook Weekly Planner', 'fixed', 0, 1, 'Planner/Journal A4'),
+    ('Notebook', 'Notebook Weekly Planner Minimalist', 'fixed', 0, 1, 'Planner/Journal A4'),
+    ('Notebook', 'Notebook (Customize)', 'fixed', 0, 1, 'Others'),
+    ('Notepad', 'Daily Planner A5 100s', 'fixed', 0, 1, 'Planner/Journal A5 100s'),
+    ('Notepad', 'Daily Planner A5 50s', 'fixed', 0, 1, 'Planner/Journal A5 50s'),
+    ('Notepad', 'Daily Planner A5 80s', 'fixed', 0, 1, 'Planner/Journal A5 80s'),
+    ('Notepad', 'Daily Planner A6 100s', 'fixed', 0, 1, 'Planner/Journal A6 100s'),
+    ('Notepad', 'Daily Planner A6 50s', 'fixed', 0, 1, 'Planner/Journal A6 50s'),
+    ('Notepad', 'Daily Planner A6 60s', 'fixed', 0, 1, 'Planner/Journal A6 60s'),
+    ('Notepad', 'Daily Planner A6 80s', 'fixed', 0, 1, 'Planner/Journal A6 80s'),
+    ('Slip', 'Slip Gcash', 'fixed', 0, 1, 'Gcash Slip A6'),
+    ('Slip', 'Slip Gcash + Maya', 'fixed', 0, 1, 'Gcash Maya Slip A6'),
+    ('Slip', 'Slip Maya', 'fixed', 0, 1, 'Maya Slip A6'),
+    ('Tracing Pad', 'Tracing Pad Alphabet', 'fixed', 0, 1, 'Alphabet'),
+    ('Tracing Pad', 'Tracing Pad Colors', 'fixed', 0, 1, 'Colors'),
+    ('Tracing Pad', 'Tracing Pad Numbers', 'fixed', 0, 1, 'Numbers'),
+    ('Tracing Pad', 'Tracing Pad Shapes', 'fixed', 0, 1, 'Shapes'),
+    ('Tracing Pad', 'Tracing Pad Vowels', 'fixed', 0, 1, 'Vowels'),
+    ('Tracing Pad', 'Tracing Pad (Customize)', 'fixed', 0, 1, 'Others'),
+    ('Notebook', 'Daily Planner A6 80s', 'fixed', 41.24, 1, 'Planner/Journal A6 80s'),
+    ('Customize', 'Customize Calling Card', 'custom', 0, 1, 'Calling Card ATM Size'),
+    ('Customize', 'Customize T-shirt', 'custom', 0, 1, 'T-Shirt Print'),
+    ('Customize', 'Customize Mousepad', 'custom', 0, 1, 'Mousepad'),
+    ('Customize', 'Customize Invitation', 'custom', 0, 1, 'Invitation'),
+    ('Customize', 'Customize Cake Toppers', 'custom', 0, 1, 'Cake Toppers'),
+]
+
+NO_DOWN_PAYMENT_CATEGORIES = ("Print", "Xerox", "Rush Id", "Others (Services)", "Consumable Sales")
 
 
 def now():
@@ -565,6 +686,20 @@ def _migrate(conn):
             "SELECT sql FROM sqlite_master WHERE name='materials'").fetchone()["sql"]:
         _rebuild_materials(conn)
     conn.execute("UPDATE materials SET code='M'||substr('0000'||id, -4, 4) WHERE code IS NULL OR code=''")
+    if "needs_down_payment" not in _columns(conn, "products"):
+        conn.execute("ALTER TABLE products ADD COLUMN needs_down_payment INTEGER NOT NULL DEFAULT 1")
+        # Print, Xerox and Rush ID are paid on release: no down payment needed (the owner can change it per product)
+        conn.execute("UPDATE products SET needs_down_payment=0 WHERE category_id IN (SELECT id FROM categories WHERE name IN ('Print','Xerox')) "
+                     "OR name LIKE '%rush id%'")
+    if "description" not in _columns(conn, "products"):
+        conn.execute("ALTER TABLE products ADD COLUMN description TEXT")
+    for col, ddl in (("pricing_type", "TEXT NOT NULL DEFAULT 'fixed'"), ("min_qty", "INTEGER NOT NULL DEFAULT 1"), ("description", "TEXT")):
+        if col not in _columns(conn, "online_products"):
+            conn.execute("ALTER TABLE online_products ADD COLUMN %s %s" % (col, ddl))
+    if "materials_deducted" not in _columns(conn, "online_orders"):
+        conn.execute("ALTER TABLE online_orders ADD COLUMN materials_deducted INTEGER NOT NULL DEFAULT 1")  # old orders: never auto-deduct
+        conn.execute("UPDATE online_orders SET materials_deducted=1")
+        conn.execute("UPDATE online_orders SET materials_deducted=0 WHERE status='Confirmed'")
     if "sort_order" not in _columns(conn, "online_products"):  # start from the order people already saw (A-Z)
         conn.execute("ALTER TABLE online_products ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
         for i, r in enumerate(conn.execute("SELECT id FROM online_products ORDER BY category COLLATE NOCASE, name COLLATE NOCASE").fetchall(), 1):
@@ -589,6 +724,19 @@ def _migrate(conn):
                 conn.execute("UPDATE products SET sort_order=? WHERE id=?", (j, p["id"]))
 
 
+def seed_catalog(conn):
+    """Load the built-in walk-in and online product lists (only into an empty catalog)."""
+    if not conn.execute("SELECT 1 FROM products").fetchone():
+        for cat, name, ptype, price, minq, notes, desc in SEED_PRODUCTS:
+            pid = add_product(conn, get_category(conn, cat), name, ptype, price, minq, notes)
+            conn.execute("UPDATE products SET description=?, needs_down_payment=? WHERE id=?",
+                         (desc, 0 if cat in NO_DOWN_PAYMENT_CATEGORIES else 1, pid))
+    if not conn.execute("SELECT 1 FROM online_products").fetchone() and not conn.execute("SELECT 1 FROM online_orders").fetchone():
+        for i, (cat, name, ptype, price, minq, desc) in enumerate(SEED_ONLINE_PRODUCTS, 1):
+            conn.execute("INSERT INTO online_products(category,name,pricing_type,unit_price,min_qty,description,sort_order) "
+                         "VALUES(?,?,?,?,?,?,?)", (cat, name, ptype, price, minq, desc, i))
+
+
 def init_db(conn):
     conn.executescript(SCHEMA)
     _migrate(conn)
@@ -599,9 +747,7 @@ def init_db(conn):
         conn.execute("INSERT INTO users(username,name,password_hash,role,must_change) "
                      "VALUES('admin','Administrator',?,'admin',1)",
                      (generate_password_hash("admin"),))
-    if not conn.execute("SELECT 1 FROM products").fetchone():
-        for cat, name, ptype, price, minq, notes in SEED_PRODUCTS:
-            add_product(conn, get_category(conn, cat), name, ptype, price, minq, notes)
+    seed_catalog(conn)
     conn.commit()
 
 
@@ -656,6 +802,19 @@ def recalc_order(conn, order_id):
     conn.execute("UPDATE orders SET subtotal=?, total=?, amount_paid=?, cost=?, paid_in_full_at=?, "
                  "cost_pending=CASE WHEN ?>0 THEN 0 ELSE cost_pending END WHERE id=?",
                  (subtotal, total, paid, cost, pif, cost, order_id))
+
+
+def dp_needed(conn, oid, pct=None):
+    """Down payment required before production: pct% of the part of the order made of products that need one.
+    Products with the "needs down payment" box off (Print, Xerox, Rush ID ...) are left out; custom items count."""
+    if pct is None:
+        pct = float(get_setting(conn, "down_payment_pct", "50"))
+    o = conn.execute("SELECT total, subtotal FROM orders WHERE id=?", (oid,)).fetchone()
+    if not o or not o["subtotal"]:
+        return 0.0
+    base = conn.execute("SELECT COALESCE(SUM(oi.line_total),0) s FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id "
+                        "WHERE oi.order_id=? AND COALESCE(p.needs_down_payment,1)=1", (oid,)).fetchone()["s"]
+    return round(o["total"] * (base / o["subtotal"]) * pct / 100, 2)
 
 
 def recalc_online(conn, oid):

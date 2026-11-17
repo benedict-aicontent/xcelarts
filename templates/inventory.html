@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block title %}Inventory{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 {% set admin = user.role == 'admin' %}
 <h1>Inventory</h1>
 <p class="actions">
@@ -7,7 +8,7 @@
   <a class="btn {{ '' if view == v else 'sec' }}" href="{{ url_for('inventory_page', view=v, q=q) }}">{{ label }} ({{ counts[v] }})</a>{% endfor %}
   <span style="flex:1"></span><a class="btn sec" href="{{ url_for('stock_out_page') }}">Stock out</a><a class="btn sec" href="{{ url_for('stock_count') }}">Stock count</a>
   {% if admin %}<a class="btn" href="{{ url_for('material_new') }}">+ New material</a>
-  <a class="btn sec" href="{{ url_for('bulk_import', kind='inventory') }}">Bulk import</a><a class="btn sec" href="{{ url_for('suppliers_page') }}">Suppliers</a>{% endif %}
+  <a class="btn sec" href="{{ url_for('bulk_import', kind='inventory') }}">Bulk import</a><a class="btn sec" href="{{ url_for('suppliers_page') }}">Suppliers</a>{% endif %}{{ export_btns("inventory") }}
 </p>
 <form method="get" class="card actions"><input type="hidden" name="view" value="{{ view }}">
   <input name="q" value="{{ q }}" placeholder="Search by name or ID (e.g. M0042)" style="flex:1"><button class="sec">Search</button>

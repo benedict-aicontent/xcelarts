@@ -52,24 +52,25 @@
 <div class="card scroll"><h2>3. Products</h2>
   <p class="mute" style="margin-top:0">Pick the machine each product prints on. Pages per unit is how many pages one unit on the order uses (1 for per-page products).</p>
 <table>
-<tr><th>Use</th><th>Product</th><th>Machine</th><th>Mode</th><th>Colour coverage</th><th class="r">Pages / unit</th><th class="r">Ink / toner</th><th class="r">Drum</th><th class="r">Electricity</th><th class="r">Cost per unit</th></tr>
+<tr><th>Use</th><th>Product</th><th>Machine</th><th>Mode</th><th>Colour coverage</th><th class="r">Pages / unit</th><th class="r">Ink / toner</th><th class="r">Drum</th><th class="r">Electricity</th><th class="r">Cost per unit</th><th></th></tr>
 {% for p in prods %}<tr class="prod" data-ppu="{{ p.pages_per_unit }}">
-<td><input type="checkbox" name="p{{ p.product_id }}_on" class="p-on" {{ 'checked' if p.enabled }} aria-label="Use for {{ p.name }}"></td>
-<td style="min-width:190px">{{ p.name }}<div class="mute" style="font-size:11px">{{ p.category }}</div></td>
-<td><select name="p{{ p.product_id }}_m" class="p-m"><option value="">—</option>{% for id, nm, kd in mach_opts %}<option value="{{ id }}" {{ 'selected' if p.machine_id == id }}>{{ nm }}</option>{% endfor %}</select></td>
-<td><select name="p{{ p.product_id }}_mode" class="p-mode"><option value="bw" {{ 'selected' if p.mode == 'bw' }}>B&amp;W</option><option value="color" {{ 'selected' if p.mode == 'color' }}>Colour</option></select></td>
-<td><select name="p{{ p.product_id }}_cov" class="p-cov">{% for k, lab in coverage %}<option value="{{ k }}" {{ 'selected' if p.coverage == k }}>{{ lab }}</option>{% endfor %}</select></td>
-<td class="r"><input class="n p-ppu" name="p{{ p.product_id }}_ppu" type="number" step="any" min="0.0001" value="{{ '%g'|format(p.pages_per_unit) }}" style="width:70px"></td>
+<td><input type="checkbox" name="{{ p.key }}_on" class="p-on" {{ 'checked' if p.enabled }} aria-label="Use for {{ p.name }}"></td>
+<td style="min-width:190px">{{ p.name }}<div class="mute" style="font-size:11px">{{ p.category }}{% if p.kind == 'o' %} · online product{% endif %}</div></td>
+<td><select name="{{ p.key }}_m" class="p-m"><option value="">—</option>{% for id, nm, kd in mach_opts %}<option value="{{ id }}" {{ 'selected' if p.machine_id == id }}>{{ nm }}</option>{% endfor %}</select></td>
+<td><select name="{{ p.key }}_mode" class="p-mode"><option value="bw" {{ 'selected' if p.mode == 'bw' }}>B&amp;W</option><option value="color" {{ 'selected' if p.mode == 'color' }}>Colour</option></select></td>
+<td><select name="{{ p.key }}_cov" class="p-cov">{% for k, lab in coverage %}<option value="{{ k }}" {{ 'selected' if p.coverage == k }}>{{ lab }}</option>{% endfor %}</select></td>
+<td class="r"><input class="n p-ppu" name="{{ p.key }}_ppu" type="number" step="any" min="0.0001" value="{{ '%g'|format(p.pages_per_unit) }}" style="width:70px"></td>
 <td class="r o-ink">{{ '%.4f'|format(p.bd.ink) if p.bd else '—' }}</td><td class="r o-drum">{{ '%.4f'|format(p.bd.drum) if p.bd else '—' }}</td>
-<td class="r o-elec">{{ '%.4f'|format(p.bd.elec) if p.bd else '—' }}</td><td class="r"><strong>₱<span class="o-tot">{{ '%.4f'|format(p.bd.total) if p.bd else '—' }}</span></strong></td></tr>
-{% else %}<tr><td colspan="10" class="mute">No Print or Xerox products yet.</td></tr>{% endfor %}
+<td class="r o-elec">{{ '%.4f'|format(p.bd.elec) if p.bd else '—' }}</td><td class="r"><strong>₱<span class="o-tot">{{ '%.4f'|format(p.bd.total) if p.bd else '—' }}</span></strong></td>
+<td><button type="submit" class="sec mini" formaction="{{ url_for('cost_per_page_delete_product') }}" formnovalidate name="del" value="{{ p.kind }}:{{ p.product_id }}" onclick="return confirm('Remove {{ p.name|e }} from Cost per page? The product itself is not deleted; it just stops being charged ink and electricity. You can add it back below.')" title="Remove from Cost per page">Delete</button></td></tr>
+{% else %}<tr><td colspan="11" class="mute">No products here. Add one below.</td></tr>{% endfor %}
 </table></div>
 
 <p class="actions"><button>Save and apply</button><span class="mute">Applies to new orders from now on. Existing and imported orders keep their cost.</span></p>
 </form>
 
 {% if others %}<form method="post" action="{{ url_for('cost_per_page_add_product') }}" class="card row noprint"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div style="flex:3"><label>Also charge cost per page on another product</label><select name="product_id">{% for o in others %}<option value="{{ o.id }}">{{ o.category }} — {{ o.name }}</option>{% endfor %}</select></div>
+  <div style="flex:3"><label>Also charge cost per page on another product</label><select name="product_id">{% for o in others %}<option value="{{ o.kind }}:{{ o.id }}">{{ 'Online · ' if o.kind == 'o' }}{{ o.category }} — {{ o.name }}</option>{% endfor %}</select></div>
   <div style="flex:0"><button class="sec">Add product</button></div></form>{% endif %}
 
 <div class="card scroll" id="monthly"><h2>4. Monthly charged to orders</h2>

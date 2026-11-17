@@ -1,8 +1,9 @@
 {% extends "base.html" %}{% block title %}Products{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 {% set admin = user.role == 'admin' %}
 <h1>Products &amp; pricing</h1>
-<p class="actions">{% if admin %}<a class="btn" href="{{ url_for('product_form') }}">+ New product</a>{% endif %}
+<p class="actions">{% if admin %}<a class="btn" href="{{ url_for('product_form') }}">+ New product</a>{% endif %}{{ export_btns("products") }}
   <span class="mute">{% if admin %}Drag <span class="handle">⠿</span> or use ▲▼ to arrange. This is the order shown in the order form's product dropdown. Changes save automatically.{% else %}Prices and the order of the order-form dropdown.{% endif %}</span>
   <span id="saved" class="pos" style="display:none">Saved ✓</span></p>
 <div id="cats">
@@ -19,7 +20,7 @@
   {% for p in g['items'] %}<tr data-pid="{{ p.id }}" {% if not p.active %}class="mute"{% endif %}>
     {% if admin %}<td class="ctl"><span class="handle" data-handle="row" title="Drag to move">⠿</span>
       <span class="arrows"><button type="button" class="sec mini" data-move="up" data-kind="row">▲</button><button type="button" class="sec mini" data-move="down" data-kind="row">▼</button></span></td>{% endif %}
-    <td class="pname">{{ p.name }}{% if not p.active %} <span class="pill">hidden</span>{% endif %}</td><td>{{ p.pricing_type }}</td>
+    <td class="pname">{{ p.name }}{% if not p.active %} <span class="pill">hidden</span>{% endif %}{% if p.description %}<div class="mute" style="font-size:12px;font-weight:400">{{ p.description }}</div>{% endif %}</td><td>{{ p.pricing_type }}</td>
     <td class="r">{{ p.unit_price|money if p.unit_price else 'custom' }}</td>
     <td>{{ p.notes or '' }}{% if p.min_qty > 1 %} (min {{ p.min_qty }}){% endif %}</td>
     {% if admin %}<td><a href="{{ url_for('product_form', pid=p.id) }}">Edit</a></td>{% endif %}</tr>{% endfor %}

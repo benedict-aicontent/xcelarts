@@ -1,23 +1,24 @@
 {% extends "base.html" %}{% block title %}Online orders{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 <h1>Online orders</h1>
 <p class="mute">Shopee, Lazada and other online-shop orders. Kept separate from walk-in orders; materials still come out of the same inventory.</p>
 {% if need_customer or need_cost %}<div class="flash warn">
   {% if need_customer %}<a href="{{ url_for('online_orders', show='customer') }}">{{ need_customer }} order(s) have no customer name yet</a> (shown as "Online").{% endif %}
   {% if need_cost and user.role == 'admin' %} <a href="{{ url_for('online_orders', show='cost') }}">{{ need_cost }} order(s) still need a cost</a>.{% endif %}</div>{% endif %}
-<form method="get" class="card row">
-  <div style="flex:2"><label>Search (order no., old ID, platform order ID, customer, item)</label><input name="q" value="{{ f.q }}"></div>
-  <div><label>Platform</label><select name="platform"><option value="">All</option>{% for s in ['Shopee','Lazada','TikTok','Facebook','Other'] %}<option {{ 'selected' if f.platform == s }}>{{ s }}</option>{% endfor %}</select></div>
-  <div><label>Status</label><select name="status"><option value="">All</option>{% for s in ['Confirmed','In Production','Ready','Released','Cancelled'] %}<option {{ 'selected' if f.status == s }}>{{ s }}</option>{% endfor %}</select></div>
-  <div><label>From</label><input type="date" name="frm" value="{{ f.frm }}"></div>
-  <div><label>To</label><input type="date" name="to" value="{{ f.to }}"></div>
-  <div><label>Show</label><select name="show"><option value="">Everything</option>
+<form method="get" class="card filterbar">
+  <div class="f-search"><label>Search</label><input name="q" value="{{ f.q }}" placeholder="Order no., platform order ID, customer, item"></div>
+  <div class="f-sel"><label>Platform</label><select name="platform"><option value="">All</option>{% for s in ['Shopee','Lazada','TikTok','Facebook','Other'] %}<option {{ 'selected' if f.platform == s }}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="f-sel"><label>Status</label><select name="status"><option value="">All</option>{% for s in ['Confirmed','In Production','Ready','Released','Cancelled'] %}<option {{ 'selected' if f.status == s }}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="f-date"><label>From</label><input type="date" name="frm" value="{{ f.frm }}"></div>
+  <div class="f-date"><label>To</label><input type="date" name="to" value="{{ f.to }}"></div>
+  <div class="f-wide"><label>Show</label><select name="show"><option value="">Everything</option>
     <option value="customer" {{ 'selected' if f.show == 'customer' }}>Needs customer name</option>
     {% if user.role == 'admin' %}<option value="cost" {{ 'selected' if f.show == 'cost' }}>Needs cost</option>{% endif %}
     <option value="unpaid" {{ 'selected' if f.show == 'unpaid' }}>Unpaid</option></select></div>
-  <div style="flex:0"><button>Filter</button></div>
+  <div class="f-btn"><button>Filter</button></div>
 </form>
-<p class="actions"><a class="btn" href="{{ url_for('online_order_form') }}">+ New online order</a><span class="mute">{{ total }} orders</span></p>
+<p class="actions"><a class="btn" href="{{ url_for('online_order_form') }}">+ New online order</a>{% if user.role == 'admin' %}<a class="btn sec" href="{{ url_for('bulk_import', kind='online_orders') }}">Bulk import</a>{% endif %}{{ export_btns("online_orders") }}<span class="mute">{{ total }} orders</span></p>
 <div class="card scroll"><table>
 <tr><th>Order</th><th>Date</th><th>Platform</th><th>Customer</th><th>Item</th><th>Status</th><th class="r">Total</th><th class="r">Balance</th></tr>
 {% for o in rows %}<tr><td><a href="{{ url_for('online_order_detail', oid=o.id) }}">{{ o.order_no }}</a>{% if o.legacy_id %}<div class="mute" style="font-size:11px">{{ o.legacy_id }}</div>{% endif %}</td>

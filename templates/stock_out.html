@@ -1,8 +1,9 @@
 {% extends "base.html" %}{% block title %}Stock out{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 {% set admin = user.role == 'admin' %}
 <h1>Stock out</h1>
-<p class="actions"><a class="btn sec" href="{{ url_for('inventory_page') }}">← Inventory</a><a class="btn sec" href="{{ url_for('stock_count') }}">Stock count</a></p>
+<p class="actions"><a class="btn sec" href="{{ url_for('inventory_page') }}">← Inventory</a><a class="btn sec" href="{{ url_for('stock_count') }}">Stock count</a>{{ export_btns("stock_out") }}</p>
 <form method="post" class="card"><h2>Take stock out (not a sale)</h2>
   <p class="mute">Use this for stock that leaves the shop without being sold. Sales and customer orders take their materials automatically, so do not record those here.</p>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

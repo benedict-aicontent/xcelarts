@@ -1,17 +1,18 @@
 {% extends "base.html" %}{% block title %}Orders{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 <h1>Orders</h1>
-<form method="get" class="card row filter-toolbar">
-  <div class="filter-search"><label>Search (order #, customer, item)</label><input name="q" value="{{ f.q }}"></div>
-  <div class="filter-field"><label>Status</label><select name="status"><option value="">All</option>{% for s in STATUSES %}<option {{ 'selected' if f.status == s }}>{{ s }}</option>{% endfor %}</select></div>
-  <div class="filter-field"><label>Channel</label><select name="channel"><option value="">All</option>{% for s in CHANNELS %}<option {{ 'selected' if f.channel == s }}>{{ s }}</option>{% endfor %}</select></div>
-  <div class="filter-field"><label>From</label><input type="date" name="frm" value="{{ f.frm }}"></div>
-  <div class="filter-field"><label>To</label><input type="date" name="to" value="{{ f.to }}"></div>
-  <div class="filter-checkbox"><label><input type="checkbox" name="unpaid" value="1" {{ 'checked' if f.unpaid }}> Unpaid only</label></div>
-  {% if user.role == 'admin' %}<div class="filter-checkbox"><label><input type="checkbox" name="costpending" value="1" {{ 'checked' if f.costpending }}> Needs cost</label></div>{% endif %}
-  <div class="filter-action"><button>Filter</button></div>
+<form method="get" class="card filterbar">
+  <div class="f-search"><label>Search</label><input name="q" value="{{ f.q }}" placeholder="Order #, customer, item"></div>
+  <div class="f-sel"><label>Status</label><select name="status"><option value="">All</option>{% for s in STATUSES %}<option {{ 'selected' if f.status == s }}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="f-sel"><label>Channel</label><select name="channel"><option value="">All</option>{% for s in CHANNELS %}<option {{ 'selected' if f.channel == s }}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="f-date"><label>From</label><input type="date" name="frm" value="{{ f.frm }}"></div>
+  <div class="f-date"><label>To</label><input type="date" name="to" value="{{ f.to }}"></div>
+  <div class="f-chk"><label><input type="checkbox" name="unpaid" value="1" {{ 'checked' if f.unpaid }}> Unpaid</label></div>
+  {% if user.role == 'admin' %}<div class="f-chk"><label><input type="checkbox" name="costpending" value="1" {{ 'checked' if f.costpending }}> Needs cost</label></div>{% endif %}
+  <div class="f-btn"><button>Filter</button></div>
 </form>
-<p class="actions"><a class="btn" href="{{ url_for('order_form') }}">+ New order</a>{% if user.role == 'admin' %}<a class="btn sec" href="{{ url_for('bulk_import', kind='orders') }}">Bulk import</a>{% endif %}<span class="mute">{{ total }} orders</span></p>
+<p class="actions"><a class="btn" href="{{ url_for('order_form') }}">+ New order</a>{% if user.role == 'admin' %}<a class="btn sec" href="{{ url_for('bulk_import', kind='orders') }}">Bulk import</a>{% endif %}{{ export_btns("orders") }}<span class="mute">{{ total }} orders</span></p>
 <div class="card scroll"><table>
 <tr><th>Order</th><th>Date</th><th>Customer</th><th>Channel</th><th>Status</th><th>Staff</th><th class="r">Total</th><th class="r">Balance</th></tr>
 {% for o in rows %}<tr><td><a href="{{ url_for('order_detail', oid=o.id) }}">{{ o.order_no }}</a></td><td class="nowrap">{{ o.order_date }}</td>

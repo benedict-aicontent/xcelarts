@@ -19,9 +19,8 @@
 <div class="card"><h2>Backup</h2><p class="mute">A backup runs automatically every day while the server is running. Folder: {{ bdir }}</p>
   <form method="post" action="{{ url_for('backup_now') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Back up now</button></form>
   {% for b in backups %}<div class="mute">{{ b }}</div>{% endfor %}</div>
-<div class="card"><h2>Import from Excel</h2><p class="mute">Imports Project, Online Shop and PrintShop sheets. Safe to run again: orders already imported are skipped. A backup is made first.</p>
-  <form method="post" action="{{ url_for('import_excel') }}" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <input type="file" name="file" accept=".xlsx,.xlsm" required> <button>Import</button></form></div>
+<div class="card"><h2>Bulk import</h2><p class="mute">Upload your Excel or CSV files here. Each page has a template to download and a "Check only" option, and nothing is saved if a row has a problem. Upload in this order when starting fresh:</p>
+  <div class="actions"><a class="btn" href="{{ url_for('bulk_import', kind='inventory') }}">1. Inventory</a><a class="btn" href="{{ url_for('bulk_import', kind='expenses') }}">2. Expenses</a><a class="btn" href="{{ url_for('bulk_import', kind='orders') }}">3. Walk-in orders</a><a class="btn" href="{{ url_for('bulk_import', kind='online_orders') }}">4. Online orders</a></div></div>
 </div></div>
 <div class="card scroll"><h2>Users</h2><table><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>Actions</th></tr>
 {% for u in users %}<tr><td>{{ u.username }}</td><td>{{ u.name }}</td><td>{{ u.role }}</td><td>{{ 'Active' if u.active else 'Disabled' }}</td><td>

@@ -7,6 +7,7 @@ import functools
 import os
 import secrets
 import socket
+import shutil
 import tempfile
 import threading
 import time
@@ -18,6 +19,7 @@ import db
 import docs
 import importer
 import bulk
+import export
 import inventory
 import cpp
 import maintenance
@@ -105,6 +107,13 @@ def create_app(data_dir=None, start_background=False):
                 "PAY_METHODS": db.PAY_METHODS, "STOCKOUT_REASONS": db.STOCKOUT_REASONS, "INPUT_METHODS": db.INPUT_METHODS,
                 "CHANNELS": db.CHANNELS, "business_name": biz["value"] if biz else "XcelArts"}
 
+    @app.template_global("export_url")
+    def export_url(kind, ext, **extra):
+        """Link to the export of a list page, keeping the filters currently applied (not the page number)."""
+        args = {k: v for k, v in request.args.items() if k != "page" and v != ""}
+        args.update(extra)
+        return url_for("export_data", kind=kind, ext=ext, **args)
+
     @app.template_filter("money")
     def money(v):
         return "{:,.2f}".format(v or 0)
@@ -151,11 +160,20 @@ def create_app(data_dir=None, start_background=False):
         prods = []
         for r in conn.execute("SELECT cp.*, p.name, p.unit_price, c.name category FROM cpp_products cp JOIN products p ON p.id=cp.product_id "
                               "JOIN categories c ON c.id=p.category_id WHERE p.active=1 ORDER BY c.name, p.sort_order, p.name"):
-            d = dict(r)
+            d = dict(r, kind="w", key="p%d" % r["product_id"])
             d["bd"] = cpp.product_breakdown(conn, d, st)
             prods.append(d)
-        others = conn.execute("SELECT p.id, p.name, c.name category FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 "
-                              "AND p.id NOT IN (SELECT product_id FROM cpp_products) AND p.pricing_type<>'custom' ORDER BY c.name, p.name").fetchall()
+        for r in conn.execute("SELECT cp.*, p.name, p.unit_price, p.category FROM cpp_online_products cp JOIN online_products p ON p.id=cp.product_id "
+                              "WHERE p.active=1 ORDER BY p.sort_order, p.id"):
+            d = dict(r, kind="o", key="o%d" % r["product_id"])
+            d["bd"] = cpp.product_breakdown(conn, d, st)
+            prods.append(d)
+        others = [dict(r, kind="w") for r in conn.execute(
+            "SELECT p.id, p.name, c.name category FROM products p JOIN categories c ON c.id=p.category_id WHERE p.active=1 "
+            "AND p.id NOT IN (SELECT product_id FROM cpp_products) AND p.pricing_type<>'custom' ORDER BY c.name, p.name")]
+        others += [dict(r, kind="o") for r in conn.execute(
+            "SELECT id, name, category FROM online_products WHERE active=1 AND id NOT IN (SELECT product_id FROM cpp_online_products) "
+            "AND pricing_type<>'custom' ORDER BY category, name")]
         month = request.args.get("month", "")
         month = month if _month_ok(month) else db.today()[:7]
         y, mo = int(month[:4]), int(month[5:])
@@ -197,14 +215,18 @@ def create_app(data_dir=None, start_background=False):
             i = s_["id"]
             conn.execute("UPDATE cpp_supplies SET enabled=?, cost=?, pages=?, override=? WHERE id=?",
                          (1 if F.get("s%d_on" % i) else 0, _f("s%d_cost" % i, 0), _f("s%d_pages" % i, 0), _f("s%d_ov" % i), i))
-        for p in conn.execute("SELECT product_id FROM cpp_products").fetchall():
-            i = p["product_id"]
-            mid = F.get("p%d_m" % i, "")
-            conn.execute("UPDATE cpp_products SET enabled=?, machine_id=?, mode=?, coverage=?, pages_per_unit=? WHERE product_id=?",
-                         (1 if F.get("p%d_on" % i) else 0, int(mid) if mid.isdigit() else None,
-                          "color" if F.get("p%d_mode" % i) == "color" else "bw",
-                          F.get("p%d_cov" % i) if F.get("p%d_cov" % i) in ("text", "graphics", "photo") else "graphics",
-                          _f("p%d_ppu" % i, 1, 0.0001) or 1, i))
+        for table, pre in (("cpp_products", "p"), ("cpp_online_products", "o")):
+            for p in conn.execute("SELECT product_id FROM " + table).fetchall():
+                i = p["product_id"]
+                k = "%s%d" % (pre, i)
+                if (k + "_m") not in F:
+                    continue  # this product was not on the page (e.g. added while the page was open)
+                mid = F.get(k + "_m", "")
+                conn.execute("UPDATE %s SET enabled=?, machine_id=?, mode=?, coverage=?, pages_per_unit=? WHERE product_id=?" % table,
+                             (1 if F.get(k + "_on") else 0, int(mid) if mid.isdigit() else None,
+                              "color" if F.get(k + "_mode") == "color" else "bw",
+                              F.get(k + "_cov") if F.get(k + "_cov") in ("text", "graphics", "photo") else "graphics",
+                              _f(k + "_ppu", 1, 0.0001) or 1, i))
         cpp.apply(conn)
         db.audit(conn, g.user["id"], "cost_per_page_saved", "")
         conn.commit()
@@ -214,13 +236,35 @@ def create_app(data_dir=None, start_background=False):
     @app.route("/cost-per-page/add-product", methods=["POST"])
     @admin_required
     def cost_per_page_add_product():
-        conn, pid = get_db(), request.form.get("product_id", "")
-        if pid.isdigit() and conn.execute("SELECT 1 FROM products WHERE id=?", (pid,)).fetchone():
+        conn = get_db()
+        kind, _, pid = request.form.get("product_id", "").partition(":")
+        if not pid:                      # old form value: a plain walk-in product id
+            kind, pid = "w", kind
+        table, prod = ("cpp_online_products", "online_products") if kind == "o" else ("cpp_products", "products")
+        if pid.isdigit() and conn.execute("SELECT 1 FROM %s WHERE id=?" % prod, (pid,)).fetchone():
             first = conn.execute("SELECT machine_id FROM cpp_machines ORDER BY machine_id LIMIT 1").fetchone()
-            conn.execute("INSERT OR IGNORE INTO cpp_products(product_id,enabled,machine_id) VALUES(?,1,?)", (int(pid), first["machine_id"] if first else None))
+            conn.execute("INSERT OR IGNORE INTO %s(product_id,enabled,machine_id) VALUES(?,1,?)" % table, (int(pid), first["machine_id"] if first else None))
+            conn.execute("DELETE FROM cpp_skip WHERE kind=? AND product_id=?", ("o" if kind == "o" else "w", int(pid)))
             cpp.apply(conn)
             conn.commit()
             flash("Product added. Choose its machine and mode, then save.", "ok")
+        return redirect(url_for("cost_per_page"))
+
+    @app.route("/cost-per-page/delete-product", methods=["POST"])
+    @admin_required
+    def cost_per_page_delete_product():
+        """Take a product out of Cost per page. The product stays; it just stops being charged ink / electricity,
+        and the automatic sync will not add it back (add it again from the form below if you change your mind)."""
+        conn = get_db()
+        kind, _, pid = request.form.get("del", "").partition(":")
+        if kind in ("w", "o") and pid.isdigit():
+            table = "cpp_online_products" if kind == "o" else "cpp_products"
+            conn.execute("DELETE FROM %s WHERE product_id=?" % table, (int(pid),))
+            conn.execute("INSERT OR IGNORE INTO cpp_skip(kind,product_id) VALUES(?,?)", (kind, int(pid)))
+            cpp.apply(conn)       # removes its managed ink / electricity lines from the recipe
+            db.audit(conn, g.user["id"], "cpp_product_removed", "%s:%s" % (kind, pid))
+            conn.commit()
+            flash("Removed from Cost per page. New orders of that product will no longer be charged ink and electricity.", "ok")
         return redirect(url_for("cost_per_page"))
 
     online.register(app, get_db, admin_required, fnum, lambda v: "{:,.2f}".format(v or 0))
@@ -279,10 +323,10 @@ def create_app(data_dir=None, start_background=False):
             "status_counts": {r["status"]: r["n"] for r in conn.execute(
                 "SELECT status, COUNT(*) n FROM orders WHERE status IN ('Quotation','Confirmed','In Production','Ready') "
                 "GROUP BY status")},
-            "awaiting_dp": conn.execute(
+            "awaiting_dp": [r for r in conn.execute(
                 "SELECT o.id, o.order_no, cu.name customer, o.total, o.amount_paid FROM orders o JOIN customers cu "
-                "ON cu.id=o.customer_id WHERE o.status='Confirmed' AND o.amount_paid < o.total*?/100.0 - 0.004 "
-                "ORDER BY o.order_date LIMIT 8", (pct,)).fetchall(),
+                "ON cu.id=o.customer_id WHERE o.status='Confirmed' ORDER BY o.order_date").fetchall()
+                if db.dp_needed(conn, r["id"], pct) > 0 and r["amount_paid"] < db.dp_needed(conn, r["id"], pct) - 0.004][:8],
             "due_soon": conn.execute(
                 "SELECT o.id, o.order_no, o.due_date, o.status, cu.name customer FROM orders o JOIN customers cu "
                 "ON cu.id=o.customer_id WHERE o.status IN ('Confirmed','In Production','Ready') AND o.due_date IS NOT NULL "
@@ -396,14 +440,17 @@ def create_app(data_dir=None, start_background=False):
                 vals = (db.get_category(conn, cat), name, ptype, fnum(request.form.get("unit_price")),
                         max(int(fnum(request.form.get("min_qty"), 1)), 1), request.form.get("notes", "").strip(),
                         1 if request.form.get("active") else 0)
+                descr = request.form.get("description", "").strip()
+                dpflag = 1 if request.form.get("needs_dp") else 0
                 if pid:
                     conn.execute("UPDATE products SET category_id=?, name=?, pricing_type=?, unit_price=?, min_qty=?, "
-                                 "notes=?, active=? WHERE id=?", vals + (pid,))
+                                 "notes=?, active=?, needs_down_payment=?, description=? WHERE id=?", vals + (dpflag, descr, pid))
                     if row["category_id"] != vals[0]:  # moved to another category: list it last there
                         conn.execute("UPDATE products SET sort_order=(SELECT COALESCE(MAX(sort_order),0)+1 FROM products "
                                      "WHERE category_id=? AND id<>?) WHERE id=?", (vals[0], pid, pid))
                 else:
                     pid = db.add_product(conn, *vals)
+                    conn.execute("UPDATE products SET needs_down_payment=?, description=? WHERE id=?", (dpflag, descr, pid))
                 conn.execute("DELETE FROM product_materials WHERE product_id=? AND material_id NOT IN "
                              "(SELECT material_id FROM cpp_recipe WHERE product_id=?)", (pid, pid))
                 seen = set()
@@ -426,15 +473,11 @@ def create_app(data_dir=None, start_background=False):
         cppbd = cpp.product_breakdown(conn, dict(cppinfo)) if cppinfo else None
         mats = [db.material_label(r["code"], r["name"]) for r in conn.execute("SELECT code, name FROM materials WHERE active=1 AND id NOT IN (SELECT material_id FROM cpp_items) ORDER BY name COLLATE NOCASE, code")]
         return render_template("product_form.html", p=row, cats=cats, ptypes=db.PRICING_TYPES, recipe=recipe, mats=mats,
-                               cppinfo=cppinfo, cppbd=cppbd)
+                               cppinfo=cppinfo, cppbd=cppbd, pct=float(db.get_setting(conn, "down_payment_pct", "50")), online=False)
 
     # ------------------------------------------------------------ orders
-    @app.route("/orders")
-    def orders():
-        conn = get_db()
-        f = {k: request.args.get(k, "").strip() for k in ("q", "status", "channel", "frm", "to")}
-        f["unpaid"] = request.args.get("unpaid", "")
-        f["costpending"] = request.args.get("costpending", "") if g.user["role"] == "admin" else ""
+    def order_filter(f):
+        """WHERE parts for the Orders list (also used by the export so both show the same rows)."""
         where, args = ["1=1"], []
         if f["q"]:
             where.append("(o.order_no LIKE ? OR o.legacy_id LIKE ? OR cu.name LIKE ? OR EXISTS(SELECT 1 FROM order_items oi "
@@ -456,6 +499,15 @@ def create_app(data_dir=None, start_background=False):
             where.append("o.total-o.amount_paid>0.009 AND o." + db.VALID)
         if f["costpending"]:
             where.append("o.cost_pending=1 AND o." + db.VALID)
+        return where, args
+
+    @app.route("/orders")
+    def orders():
+        conn = get_db()
+        f = {k: request.args.get(k, "").strip() for k in ("q", "status", "channel", "frm", "to")}
+        f["unpaid"] = request.args.get("unpaid", "")
+        f["costpending"] = request.args.get("costpending", "") if g.user["role"] == "admin" else ""
+        where, args = order_filter(f)
         page = max(int(fnum(request.args.get("page"), 1)), 1)
         base = " FROM orders o JOIN customers cu ON cu.id=o.customer_id LEFT JOIN users u ON u.id=o.staff_id WHERE " \
                + " AND ".join(where)
@@ -466,7 +518,7 @@ def create_app(data_dir=None, start_background=False):
 
     def product_catalog(conn):
         return [dict(r) for r in conn.execute(
-            "SELECT p.id, p.name, p.unit_price price, p.min_qty, c.name category, p.pricing_type FROM products p "
+            "SELECT p.id, p.name, p.unit_price price, p.min_qty, c.name category, p.pricing_type, p.needs_down_payment dp, COALESCE(p.description,'') descr FROM products p "
             "JOIN categories c ON c.id=p.category_id WHERE p.active=1 " + PRODUCT_ORDER)]
 
     def parse_items(form):
@@ -591,7 +643,7 @@ def create_app(data_dir=None, start_background=False):
                             "WHERE p.order_id=? ORDER BY p.id", (oid,)).fetchall()
         pct = float(db.get_setting(conn, "down_payment_pct", "50"))
         rate = float(db.get_setting(conn, "tithes_rate", "10"))
-        need = round(o["total"] * pct / 100, 2)
+        need = db.dp_needed(conn, oid, pct)
         moves = conn.execute("SELECT sm.*, m.code, m.name material, m.unit FROM stock_moves sm JOIN materials m ON m.id=sm.material_id "
                              "WHERE sm.order_id=? AND sm.kind='used' ORDER BY sm.id", (oid,)).fetchall()
         mats = [db.material_label(r["code"], r["name"]) for r in conn.execute("SELECT code, name FROM materials WHERE active=1 AND id NOT IN (SELECT material_id FROM cpp_items) ORDER BY name COLLATE NOCASE, code")]
@@ -615,8 +667,8 @@ def create_app(data_dir=None, start_background=False):
             return redirect(url_for("order_detail", oid=oid))
         if to == "In Production":
             pct = float(db.get_setting(conn, "down_payment_pct", "50"))
-            need = round(o["total"] * pct / 100, 2)
-            if o["amount_paid"] < need - 0.004:
+            need = db.dp_needed(conn, oid, pct)
+            if need > 0 and o["amount_paid"] < need - 0.004:
                 reason = request.form.get("override_reason", "").strip()
                 if admin and request.form.get("override") and reason:
                     db.audit(conn, g.user["id"], "down_payment_override", "order %s: %s" % (o["order_no"], reason))
@@ -1002,7 +1054,7 @@ def create_app(data_dir=None, start_background=False):
         return render_template("suppliers.html", rows=rows)
 
     # ------------------------------------------------------------ bulk import (admin)
-    BULK_TITLES = {"orders": "Bulk import orders", "inventory": "Bulk import inventory", "expenses": "Bulk import expenses"}
+    BULK_TITLES = {"orders": "Bulk import orders", "online_orders": "Bulk import online orders", "inventory": "Bulk import inventory", "expenses": "Bulk import expenses"}
 
     @app.route("/bulk/<kind>", methods=["GET", "POST"])
     @admin_required
@@ -1023,7 +1075,7 @@ def create_app(data_dir=None, start_background=False):
                     check_only = bool(request.form.get("check"))
                     if not check_only:
                         db.backup_database(conn)  # safety copy first
-                    fn = {"orders": bulk.import_orders, "inventory": bulk.import_inventory, "expenses": bulk.import_expenses}[kind]
+                    fn = {"orders": bulk.import_orders, "online_orders": bulk.import_online_orders, "inventory": bulk.import_inventory, "expenses": bulk.import_expenses}[kind]
                     result = fn(conn, rows, g.user["id"])
                     result["rows"] = len(rows)
                     result["check_only"] = check_only
@@ -1032,7 +1084,7 @@ def create_app(data_dir=None, start_background=False):
                     else:
                         db.audit(conn, g.user["id"], "bulk_import_" + kind, str({k: v for k, v in result.items() if k != "errors"}))
                         conn.commit()
-        back = {"orders": "orders", "inventory": "inventory_page", "expenses": "expenses_page"}[kind]
+        back = {"orders": "orders", "online_orders": "online_orders", "inventory": "inventory_page", "expenses": "expenses_page"}[kind]
         return render_template("bulk_import.html", back=back, kind=kind, title=BULK_TITLES[kind], cols=bulk.SPECS[kind][0], result=result)
 
     @app.route("/bulk/<kind>/template.<ext>")
@@ -1043,6 +1095,42 @@ def create_app(data_dir=None, start_background=False):
         data = bulk.template_csv(kind) if ext == "csv" else bulk.template_xlsx(kind)
         mime = "text/csv" if ext == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         return Response(data, mimetype=mime, headers={"Content-Disposition": "attachment; filename=xcelarts_%s_template.%s" % (kind, ext)})
+
+    # ------------------------------------------------------------ export (admin)
+    @app.route("/export/<kind>.<ext>")
+    @admin_required
+    def export_data(kind, ext):
+        """Download what a list page shows. Orders / Online orders / Inventory / Expenses use the upload-template columns."""
+        if kind not in export.KINDS or ext not in ("csv", "xlsx"):
+            abort(404)
+        conn, a = get_db(), request.args
+        suffix = ""
+        if kind == "orders":
+            f = {k: a.get(k, "").strip() for k in ("q", "status", "channel", "frm", "to", "unpaid", "costpending")}
+            where, args = order_filter(f)
+            cols, rows = export.orders_table(conn, " AND ".join(where), args)
+        elif kind == "online_orders":
+            f = {k: a.get(k, "").strip() for k in ("q", "status", "platform", "frm", "to", "show")}
+            where, args = app.online_filter(f)
+            cols, rows = export.online_orders_table(conn, " AND ".join(where), args)
+        elif kind == "inventory":
+            cols, rows = export.inventory_table(conn)
+        elif kind == "expenses":
+            month = a.get("month", "") or datetime.date.today().strftime("%Y-%m")   # same default as the page
+            try:
+                start, end, _label = reports.period_range("month", month)
+                suffix = "_" + month
+            except ValueError:        # month=all (or anything else): every expense
+                start = end = None
+            cols, rows = export.expenses_table(conn, start, end)
+        else:
+            cols, rows = export.simple_table(conn, kind, a.get("q", "").strip())
+        db.audit(conn, g.user["id"], "export_" + kind, "%d rows" % len(rows))
+        conn.commit()
+        name = "xcelarts_%s%s_%s.%s" % (kind, suffix, db.today(), ext)
+        data = export.to_csv(cols, rows) if ext == "csv" else export.to_xlsx(cols, rows, kind.replace("_", " ").title())
+        mime = "text/csv" if ext == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return Response(data, mimetype=mime, headers={"Content-Disposition": "attachment; filename=" + name})
 
     # ------------------------------------------------------------ machines & maintenance
     def _date_ok(v):
@@ -1305,7 +1393,7 @@ def create_app(data_dir=None, start_background=False):
         ctx = docs.receipt_context(get_db(), pid) or abort(404)
         if not ctx["payment"]["ar_no"]:
             abort(404)
-        return Response(docs.receipt_pdf(ctx), mimetype="application/pdf",
+        return Response(docs.receipt_pdf(ctx, os.path.join(app.static_folder, "logo.png")), mimetype="application/pdf",
                         headers={"Content-Disposition": "inline; filename=%s.pdf" % ctx["payment"]["ar_no"]})
 
     # ------------------------------------------------------------ reports
@@ -1413,15 +1501,22 @@ def create_app(data_dir=None, start_background=False):
             return redirect(url_for("admin_page"))
         conn = get_db()
         db.backup_database(conn)
-        with tempfile.TemporaryDirectory() as tmp:
+        tmp = tempfile.mkdtemp()
+        try:
             path = os.path.join(tmp, "import.xlsx")
             f.save(path)
             try:
                 stats = importer.import_workbook(conn, path, g.user["id"])
             except Exception as e:  # unreadable or unexpected layout: nothing partial is kept
                 conn.rollback()
-                flash("Import failed: %s. A backup was made first and nothing was changed." % e, "error")
+                if isinstance(e, KeyError):
+                    flash("This workbook is not in the old layout this button expects (sheets 'Project' and 'Online Shop'). "
+                          "For the restructured workbook use Admin > Bulk import with the four upload files. Nothing was changed.", "error")
+                else:
+                    flash("Import failed: %s. A backup was made first and nothing was changed." % e, "error")
                 return redirect(url_for("admin_page"))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)   # Windows may still hold the file for a moment: never let that fail the request
         db.audit(conn, g.user["id"], "excel_import", str({k: v for k, v in stats.items() if k != "warnings"}))
         conn.commit()
         flash("Imported %(orders)d orders, %(payments)d payments, %(customers)d customers, %(materials)d materials "
@@ -1508,7 +1603,7 @@ def lan_ip():
 
 if __name__ == "__main__":
     application = create_app(start_background=True)
-    port = int(os.environ.get("XA_PORT", "8010"))
+    port = int(os.environ.get("XA_PORT", "8000"))
     print("\n XcelArts is running.\n   On this PC:        http://localhost:%d\n   On other computers: http://%s:%d\n"
           "   First login: admin / admin (you will be asked to change it)\n" % (port, lan_ip(), port))
     try:

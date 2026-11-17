@@ -1,6 +1,8 @@
 {% extends "base.html" %}{% block title %}Suppliers{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 <h1>Suppliers</h1>
+<p class="actions">{{ export_btns("suppliers") }}</p>
 <p><a class="btn sec" href="{{ url_for('inventory_page') }}">← Inventory</a></p>
 <form method="post" class="card row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div style="flex:2"><label>New supplier / store</label><input name="name" required></div>

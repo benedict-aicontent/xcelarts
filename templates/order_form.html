@@ -58,15 +58,18 @@ function addRow(v){ v=v||{}; const tr=document.createElement('tr');
   const f=n=>tr.querySelector(n);
   f('.p').value=v.p||''; f('[name=item_desc]').value=v.d||''; f('.q').value=v.q!==undefined?v.q:''; f('.u').value=v.u!==undefined?v.u:''; f('.c').value=v.c||0;
   f('.p').addEventListener('change',()=>{ const p=CATALOG.find(x=>String(x.id)===f('.p').value);
-    if(p){ f('.u').value=p.price||''; if(!f('.q').value) f('.q').value=p.min_qty||1; f('[name=item_desc]').placeholder=p.name; } calc(); });
+    if(p){ f('.u').value=p.price||''; if(!f('.q').value) f('.q').value=p.min_qty||1; const dsc=f('[name=item_desc]'); dsc.placeholder=p.name;
+      if(!dsc.value||dsc.dataset.auto==='1'){ dsc.value=p.descr||''; dsc.dataset.auto=p.descr?'1':''; } } calc(); });   // default description, still editable
+  f('[name=item_desc]').addEventListener('input',e=>{ e.target.dataset.auto=''; });
   f('.rm').addEventListener('click',()=>{ tr.remove(); calc(); });
   tr.querySelectorAll('input').forEach(i=>i.addEventListener('input',calc)); calc(); }
-function calc(){ let s=0; tbl.querySelectorAll('tr').forEach((tr,i)=>{ if(!i) return;
+function calc(){ let s=0, sd=0; tbl.querySelectorAll('tr').forEach((tr,i)=>{ if(!i) return;
   const q=parseFloat(tr.querySelector('.q').value)||0,u=parseFloat(tr.querySelector('.u').value)||0,l=Math.round(q*u*100)/100;
-  tr.querySelector('.line').textContent=l.toFixed(2); s+=l; });
+  tr.querySelector('.line').textContent=l.toFixed(2); s+=l;
+  const p=CATALOG.find(x=>String(x.id)===tr.querySelector('.p').value); if(!p||p.dp!==0) sd+=l; });   // products with "needs down payment" off are left out
   const d=parseFloat(document.getElementById('disc').value)||0, t=Math.max(s-d,0);
   document.getElementById('sub').textContent=s.toFixed(2); document.getElementById('tot').textContent=t.toFixed(2);
-  document.getElementById('dp').textContent=(t*DP/100).toFixed(2); }
+  document.getElementById('dp').textContent=(s>0?t*(sd/s)*DP/100:0).toFixed(2); }
 document.getElementById('add').onclick=()=>addRow();
 document.getElementById('disc').addEventListener('input',calc);
 document.getElementById('cust').addEventListener('change',e=>{ document.getElementById('newc').style.display=e.target.value==='new'?'block':'none'; });

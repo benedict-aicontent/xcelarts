@@ -2,6 +2,7 @@
 Material usage still comes out of the same inventory (stock_moves.online_order_id)."""
 from flask import abort, flash, g, redirect, render_template, request, url_for
 
+import cpp
 import db
 import inventory
 
@@ -14,7 +15,7 @@ def register(app, get_db, admin_required, fnum, money):
 
     def catalog(conn):
         return [dict(r) for r in conn.execute(
-            "SELECT id, name, category, unit_price price FROM online_products WHERE active=1 "
+            "SELECT id, name, category, unit_price price, COALESCE(description,'') descr FROM online_products WHERE active=1 "
             "ORDER BY sort_order, id")]
 
     def renumber(conn):
@@ -32,12 +33,8 @@ def register(app, get_db, admin_required, fnum, money):
     def online_home():
         return redirect(url_for("online_orders"))
 
-    @app.route("/online/orders")
-    def online_orders():
-        conn = get_db()
-        f = {k: request.args.get(k, "").strip() for k in ("q", "status", "platform", "frm", "to", "show")}
-        if f["show"] == "cost" and not is_admin():
-            f["show"] = ""
+    def online_filter(f):
+        """WHERE parts for the Online orders list (also used by the export)."""
         where, args = ["1=1"], []
         if f["q"]:
             where.append("(o.order_no LIKE ? OR o.legacy_id LIKE ? OR o.platform_order_id LIKE ? OR cu.name LIKE ? OR "
@@ -61,6 +58,17 @@ def register(app, get_db, admin_required, fnum, money):
             where.append("o.cost_pending=1 AND o.status<>'Cancelled'")
         elif f["show"] == "unpaid":
             where.append("o.total-o.amount_paid>0.009 AND o.status<>'Cancelled'")
+        return where, args
+
+    app.online_filter = online_filter
+
+    @app.route("/online/orders")
+    def online_orders():
+        conn = get_db()
+        f = {k: request.args.get(k, "").strip() for k in ("q", "status", "platform", "frm", "to", "show")}
+        if f["show"] == "cost" and not is_admin():
+            f["show"] = ""
+        where, args = online_filter(f)
         page = max(int(fnum(request.args.get("page"), 1)), 1)
         base = " FROM online_orders o JOIN online_customers cu ON cu.id=o.customer_id WHERE " + " AND ".join(where)
         total = conn.execute("SELECT COUNT(*) n" + base, args).fetchone()["n"]
@@ -200,6 +208,14 @@ def register(app, get_db, admin_required, fnum, money):
             flash("That status change is not allowed.", "error")
         else:
             conn.execute("UPDATE online_orders SET status=? WHERE id=?", (to, oid))
+            if to == "In Production":
+                used, short, skipped = inventory.deduct_for_online_order(conn, oid, g.user["id"])
+                if used:
+                    flash("Stock deducted: " + "; ".join(used) + ".", "ok")
+                if short:
+                    flash("Not enough recorded stock for: %s. Stock now shows negative - check the count." % ", ".join(short), "warn")
+                if skipped:
+                    flash("This order already has materials added by hand, so the recipes were not deducted again.", "warn")
             db.audit(conn, g.user["id"], "online_status", "%s: %s -> %s" % (o["order_no"], o["status"], to))
             conn.commit()
         return redirect(url_for("online_order_detail", oid=oid))
@@ -350,6 +366,58 @@ def register(app, get_db, admin_required, fnum, money):
             groups.setdefault(r["category"], []).append(r)
         cats = list(groups)
         return render_template("online_products.html", groups=[(c, groups[c]) for c in cats], cats=cats)
+
+    @app.route("/online/products/new", methods=["GET", "POST"])
+    @app.route("/online/products/<int:pid>/edit", methods=["GET", "POST"])
+    @admin_required
+    def online_product_form(pid=None):
+        """Same New / Edit form as walk-in products: price, minimum qty, notes and the recipe taken out of stock."""
+        conn = get_db()
+        row = conn.execute("SELECT * FROM online_products WHERE id=?", (pid,)).fetchone() if pid else None
+        if pid and not row:
+            abort(404)
+        if request.method == "POST":
+            name, cat = request.form.get("name", "").strip(), request.form.get("category", "").strip() or "General"
+            ptype = request.form.get("pricing_type", "fixed")
+            if not name or ptype not in db.PRICING_TYPES:
+                flash("Name and a valid pricing type are required.", "error")
+            else:
+                vals = (cat, name, ptype, max(fnum(request.form.get("unit_price")), 0), max(int(fnum(request.form.get("min_qty"), 1)), 1),
+                        request.form.get("notes", "").strip(), 1 if request.form.get("active") else 0)
+                descr = request.form.get("description", "").strip()
+                if pid:
+                    conn.execute("UPDATE online_products SET category=?, name=?, pricing_type=?, unit_price=?, min_qty=?, notes=?, active=?, "
+                                 "description=? WHERE id=?", vals + (descr, pid))
+                    if row["category"] != cat:
+                        conn.execute("UPDATE online_products SET sort_order=1000000 WHERE id=?", (pid,))
+                else:
+                    pid = conn.execute("INSERT INTO online_products(category,name,pricing_type,unit_price,min_qty,notes,active,sort_order,description) "
+                                       "VALUES(?,?,?,?,?,?,?,1000000,?)", vals + (descr,)).lastrowid
+                renumber(conn)
+                conn.execute("DELETE FROM online_product_materials WHERE product_id=? AND material_id NOT IN "
+                             "(SELECT material_id FROM cpp_online_recipe WHERE product_id=?)", (pid, pid))
+                seen = set()
+                for mname, mqty in zip(request.form.getlist("recipe_material"), request.form.getlist("recipe_qty")):
+                    m, _err = db.find_material(conn, mname, active_only=False)
+                    if m and m["id"] not in seen and fnum(mqty) > 0:
+                        seen.add(m["id"])
+                        conn.execute("INSERT INTO online_product_materials(product_id,material_id,qty_per_unit) VALUES(?,?,?)",
+                                     (pid, m["id"], fnum(mqty)))
+                cpp.sync(conn)
+                db.audit(conn, g.user["id"], "online_product_saved", name)
+                conn.commit()
+                flash("Online product saved.", "ok")
+                return redirect(url_for("online_products"))
+        cats = [r["c"] for r in conn.execute("SELECT DISTINCT category c FROM online_products ORDER BY c COLLATE NOCASE")]
+        recipe = conn.execute("SELECT m.code, m.name, m.unit, pm.qty_per_unit FROM online_product_materials pm JOIN materials m ON m.id=pm.material_id "
+                              "WHERE pm.product_id=? AND pm.material_id NOT IN (SELECT material_id FROM cpp_online_recipe WHERE product_id=?) "
+                              "ORDER BY m.name", (pid, pid)).fetchall() if pid else []
+        cppinfo = conn.execute("SELECT * FROM cpp_online_products WHERE product_id=?", (pid,)).fetchone() if pid else None
+        cppbd = cpp.product_breakdown(conn, dict(cppinfo)) if cppinfo else None
+        mats = [db.material_label(r["code"], r["name"]) for r in conn.execute(
+            "SELECT code, name FROM materials WHERE active=1 AND id NOT IN (SELECT material_id FROM cpp_items) ORDER BY name COLLATE NOCASE, code")]
+        return render_template("product_form.html", p=row, cats=cats, ptypes=db.PRICING_TYPES, recipe=recipe, mats=mats,
+                               cppinfo=cppinfo, cppbd=cppbd, online=True, pct=float(db.get_setting(conn, "down_payment_pct", "50")))
 
     @app.route("/online/products/save", methods=["POST"])
     @admin_required

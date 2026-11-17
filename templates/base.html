@@ -12,7 +12,7 @@
    else 'cpp' if ep == 'cost_per_page'
    else 'on_customers' if ep.startswith('online_customer')
    else 'on_products' if ep.startswith('online_product')
-   else 'on_orders' if ep.startswith('online')
+   else 'on_orders' if (ep.startswith('online') or (ep.startswith('bulk') and bk == 'online_orders'))
    else 'orders' if (ep.startswith('order') or ep == 'add_payment' or ep.startswith('receipt') or (ep.startswith('bulk') and bk == 'orders'))
    else 'customers' if ep.startswith('customer')
    else 'products' if ep.startswith('product')

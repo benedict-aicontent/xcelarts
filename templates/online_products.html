@@ -1,14 +1,10 @@
 {% extends "base.html" %}{% block title %}Online products{% endblock %}
 {% block content %}
+{% from "_export.html" import export_btns with context %}
 <h1>Online products</h1>
-<p class="actions"><span class="mute">The items you sell on Shopee, Lazada etc. Separate from the walk-in price list.{% if user.role == 'admin' %} Drag <span class="handle">⠿</span> or use ▲▼ to arrange. This is the order in the online order form's product list. Changes save automatically.{% endif %}</span>
+<p class="actions">{{ export_btns("online_products") }}<span class="mute">The items you sell on Shopee, Lazada etc. Separate from the walk-in price list.{% if user.role == 'admin' %} Drag <span class="handle">⠿</span> or use ▲▼ to arrange. This is the order in the online order form's product list. Changes save automatically.{% endif %}</span>
   <span id="saved" class="pos" style="display:none">Saved ✓</span></p>
-{% if user.role == 'admin' %}
-<form method="post" action="{{ url_for('online_product_save') }}" class="card row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div><label>Category</label><input name="category" list="cats" placeholder="Notebook"></div><datalist id="cats">{% for c in cats %}<option value="{{ c }}">{% endfor %}</datalist>
-  <div style="flex:2"><label>Add product</label><input name="name" required></div>
-  <div><label>Price (₱)</label><input name="unit_price" type="number" step="any" min="0"></div><div style="flex:0"><button>Add</button></div></form>
-{% endif %}
+{% if user.role == 'admin' %}<p><a class="btn" href="{{ url_for('online_product_form') }}">+ New online product</a></p>{% endif %}
 {% set admin = user.role == 'admin' %}
 <div id="catlist">
 {% for cat, items in groups %}<div class="card cat">
@@ -23,13 +19,9 @@
 {% for p in items %}<tbody class="prow" data-pid="{{ p.id }}"><tr class="{{ 'mute' if not p.active }}">
 {% if admin %}<td class="ctl"><span class="handle" data-handle="row" title="Drag to move">⠿</span>
   <span class="arrows"><button type="button" class="sec mini" data-move="up" data-kind="row">▲</button><button type="button" class="sec mini" data-move="down" data-kind="row">▼</button></span></td>{% endif %}
-<td class="mute">{{ p.code }}</td><td class="pname">{{ p.name }}{% if not p.active %} <span class="pill">hidden</span>{% endif %}</td><td class="r">{{ p.unit_price|money }}</td>
+<td class="mute">{{ p.code }}</td><td class="pname">{{ p.name }}{% if not p.active %} <span class="pill">hidden</span>{% endif %}{% if p.description %}<div class="mute" style="font-size:12px;font-weight:400">{{ p.description }}</div>{% endif %}</td><td class="r">{{ p.unit_price|money }}</td>
 <td class="r">{{ '%g'|format(p.qty_sold) }}</td><td class="r">{{ p.sales|money }}</td>
-{% if admin %}<td><button type="button" class="sec mini" onclick="var r=this.closest('tr').nextElementSibling;r.hidden=!r.hidden">Edit</button></td>{% endif %}</tr>
-{% if admin %}<tr hidden><td colspan="7" style="background:#f6f8fb"><form method="post" action="{{ url_for('online_product_save') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ p.id }}">
-<div class="row"><div><label>Category</label><input name="category" value="{{ p.category }}"></div><div style="flex:2"><label>Name</label><input name="name" value="{{ p.name }}" required></div>
-<div><label>Price</label><input name="unit_price" type="number" step="any" min="0" value="{{ p.unit_price }}"></div>
-<div style="flex:0"><label><input type="checkbox" name="active" {{ 'checked' if p.active }}> Active</label></div><div style="flex:0"><button>Save</button></div></div></form></td></tr>{% endif %}
+{% if admin %}<td><a class="btn sec mini" href="{{ url_for('online_product_form', pid=p.id) }}">Edit</a></td>{% endif %}</tr>
 </tbody>{% endfor %}</table></div></div>
 {% else %}<div class="card"><p class="mute">No online products yet.</p></div>{% endfor %}
 </div>

@@ -1,17 +1,21 @@
 {% extends "base.html" %}{% block title %}Product{% endblock %}
 {% block content %}
-<h1>{{ 'Edit product' if p else 'New product' }}</h1>
+<h1>{{ 'Edit' if p else 'New' }} {{ 'online ' if online }}product</h1>
 <form method="post" class="card" style="max-width:640px">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Category</label><input name="category" list="cats" required value="{{ p.category if p else '' }}" style="width:100%">
   <datalist id="cats">{% for c in cats %}<option value="{{ c }}">{% endfor %}</datalist>
   <label>Name</label><input name="name" required value="{{ p.name if p else '' }}" style="width:100%">
+  <label>Description <span class="mute">(default text for the order form; it can be edited on each order)</span></label><input name="description" value="{{ p.description or '' if p else '' }}" style="width:100%">
   <div class="row"><div><label>Pricing type</label><select name="pricing_type">
     {% for t in ptypes %}<option {{ 'selected' if p and p.pricing_type == t }}>{{ t }}</option>{% endfor %}</select></div>
     <div><label>Unit price (0 = custom each time)</label><input name="unit_price" value="{{ p.unit_price if p else 0 }}"></div>
     <div><label>Minimum qty</label><input name="min_qty" value="{{ p.min_qty if p else 1 }}"></div></div>
   <label>Notes</label><input name="notes" value="{{ p.notes or '' if p else '' }}" style="width:100%">
   <label><input type="checkbox" name="active" {{ 'checked' if (not p) or p.active }}> Active (shown on the order form)</label>
+  {% if online %}<p class="mute" style="margin:6px 0">Online orders never need a down payment (the platform holds the payment).</p>
+  {% else %}<label><input type="checkbox" name="needs_dp" {{ 'checked' if (not p) or p.needs_down_payment }}> Needs a down payment before production</label>
+  <p class="mute" style="margin:2px 0 6px">Uses the {{ '%g'|format(pct) }}% set in Admin &gt; Settings. Leave it off for products paid on release (Print, Xerox, Rush ID ...).</p>{% endif %}
   {% if cppinfo %}<p class="card" style="margin:12px 0">Cost per page: <strong>{{ 'on' if cppinfo.enabled else 'off' }}</strong>{% if cppbd %} · ₱{{ '%.4f'|format(cppbd.total) }} per unit (ink / toner {{ '%.4f'|format(cppbd.ink + cppbd.drum) }} + electricity {{ '%.4f'|format(cppbd.elec) }}){% endif %}
     — added to the order's cost automatically. <a href="{{ url_for('cost_per_page') }}">Change it in Cost per page</a>.</p>{% endif %}
   <h2 style="margin-top:16px">Materials used per unit (recipe)</h2>

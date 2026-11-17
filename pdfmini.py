@@ -5,6 +5,105 @@ Only the standard Helvetica fonts are used, so characters are limited to Latin-1
 """
 
 
+import os
+import zlib
+
+_PNG_CACHE = {}
+
+
+def load_png_small(path, target=240):
+    """Read a PNG with plain Python (no Pillow) and shrink it to about `target` pixels, flattened on white.
+    Returns (width, height, rgb_bytes) or None if the file is missing or not a plain 8-bit PNG. Cached per file."""
+    try:
+        key = (path, os.path.getmtime(path), target)
+    except OSError:
+        return None
+    if key in _PNG_CACHE:
+        return _PNG_CACHE[key]
+    try:
+        out = _decode_png(open(path, "rb").read(), target)
+    except Exception:
+        out = None
+    _PNG_CACHE[key] = out
+    return out
+
+
+def _decode_png(raw, target):
+    import struct
+    if raw[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    pos, idat, plte, ihdr = 8, [], b"", None
+    while pos < len(raw):
+        ln, typ = struct.unpack(">I4s", raw[pos:pos + 8])
+        body = raw[pos + 8:pos + 8 + ln]
+        pos += 12 + ln
+        if typ == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", body)
+        elif typ == b"PLTE":
+            plte = body
+        elif typ == b"IDAT":
+            idat.append(body)
+        elif typ == b"IEND":
+            break
+    if not ihdr:
+        return None
+    w, h, depth, ctype, _c, _f, interlace = ihdr
+    chans = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(ctype)
+    if depth != 8 or interlace or not chans:
+        return None
+    data = zlib.decompress(b"".join(idat))
+    bpp, stride = chans, w * chans
+    rows, prev = [], bytearray(stride)
+    for y in range(h):
+        f = data[y * (stride + 1)]
+        cur = bytearray(data[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        if f == 1:
+            for i in range(bpp, stride):
+                cur[i] = (cur[i] + cur[i - bpp]) & 255
+        elif f == 2:
+            cur = bytearray((a + b) & 255 for a, b in zip(cur, prev))
+        elif f == 3:
+            for i in range(stride):
+                left = cur[i - bpp] if i >= bpp else 0
+                cur[i] = (cur[i] + ((left + prev[i]) >> 1)) & 255
+        elif f == 4:
+            for i in range(stride):
+                a = cur[i - bpp] if i >= bpp else 0
+                b, c = prev[i], (prev[i - bpp] if i >= bpp else 0)
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                cur[i] = (cur[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(cur)
+        prev = cur
+    k = max(1, w // target)
+    ow, oh = w // k, h // k
+    out = bytearray()
+    for oy in range(oh):
+        block = rows[oy * k:(oy + 1) * k]
+        for ox in range(ow):
+            r = g = b = a = 0
+            for row in block:
+                for x in range(ox * k, ox * k + k):
+                    px = row[x * chans:(x + 1) * chans]
+                    if ctype == 6:
+                        al = px[3]
+                        r, g, b, a = r + px[0] * al, g + px[1] * al, b + px[2] * al, a + al
+                    elif ctype == 4:
+                        al = px[1]
+                        r, g, b, a = r + px[0] * al, g + px[0] * al, b + px[0] * al, a + al
+                    elif ctype == 3:
+                        i = px[0] * 3
+                        r, g, b, a = r + plte[i] * 255, g + plte[i + 1] * 255, b + plte[i + 2] * 255, a + 255
+                    elif ctype == 0:
+                        r, g, b, a = r + px[0] * 255, g + px[0] * 255, b + px[0] * 255, a + 255
+                    else:
+                        r, g, b, a = r + px[0] * 255, g + px[1] * 255, b + px[2] * 255, a + 255
+            n = k * k
+            # flatten on white: colour weighted by alpha, the rest white
+            out += bytes(int(min(255, (c / 255.0 + 255 * n - a) / n)) for c in (r, g, b))
+    return ow, oh, bytes(out)
+
+
 def _esc(s):
     s = str(s).encode("latin-1", "replace").decode("latin-1")
     return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
@@ -24,7 +123,12 @@ def text_width(s, size, bold=False):
 
 class Page:
     def __init__(self, width, height):
-        self.w, self.h, self.ops = width, height, []
+        self.w, self.h, self.ops, self.images = width, height, [], []
+
+    def image(self, x, y, w, h, img):
+        """Draw a (width, height, rgb_bytes) image; y is the TOP edge measured from the top of the page."""
+        self.images.append(img)
+        self.ops.append("q %.2f 0 0 %.2f %.2f %.2f cm /Im%d Do Q" % (w, h, x, self.h - y - h, len(self.images)))
 
     def text(self, x, y, s, size=9, bold=False, align="left", color=(0, 0, 0)):
         """y is measured from the TOP of the page."""
@@ -68,8 +172,14 @@ def build(pages, title="Document"):
     for p in pages:
         content = "\n".join(p.ops).encode("latin-1", "replace")
         c = add(b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream")
-        pg = add(("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Contents %d 0 R /Resources << /Font << /F1 %d 0 R /F2 %d 0 R >> >> >>"
-                  % (p.w, p.h, c, f1, f2)).encode())
+        xo = ""
+        for n, (iw, ih, rgb) in enumerate(p.images, start=1):
+            data = zlib.compress(rgb, 9)
+            im = add(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 "
+                     b"/Filter /FlateDecode /Length %d >>\nstream\n" % (iw, ih, len(data)) + data + b"\nendstream")
+            xo += "/Im%d %d 0 R " % (n, im)
+        pg = add(("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Contents %d 0 R /Resources << /Font << /F1 %d 0 R /F2 %d 0 R >>"
+                  " /XObject << %s>> >> >>" % (p.w, p.h, c, f1, f2, xo)).encode())
         kids.append(pg)
     objs[1] = ("<< /Type /Pages /Kids [%s] /Count %d >>" % (" ".join("%d 0 R" % k for k in kids), len(kids))).encode()
     info = add(("<< /Title (%s) /Producer (XcelArts) >>" % _esc(title)).encode())

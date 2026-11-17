@@ -1,9 +1,9 @@
-:root{--online:#e8803a;--bg:#f3f6f9;--card:#fff;--ink:#1d2733;--mute:#6b7785;--line:#e2e7ee;--brand:#007179;--brand2:#0b7ea3;
+:root{--online:#e8803a;--bg:#f3f6f9;--card:#fff;--ink:#1d2733;--mute:#6b7785;--line:#e2e7ee;--brand:#0e8fb8;--brand2:#0b7ea3;
 --ok:#1b7f4b;--warn:#b26a00;--err:#b3261e;--okbg:#e6f4ec;--warnbg:#fff4e0;--errbg:#fdeceb}
 @media(prefers-color-scheme:dark){:root{--online:#f0a064;--bg:#12171d;--card:#1b222b;--ink:#e6ebf1;--mute:#98a4b3;--line:#2b3542;--brand:#2bb3dc;--brand2:#5cc8e8;
 --okbg:#14301f;--warnbg:#33260c;--errbg:#3a1714;--ok:#58c38a;--warn:#e6a444;--err:#f08178}}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.45 system-ui,impact,sans-serif;background:var(--bg);color:var(--ink)}
+body{margin:0;font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
 a{color:var(--brand2);text-decoration:none}a:hover{text-decoration:underline}
 main{max-width:1180px;margin:8px auto 24px;padding:0 24px}
 h1{font-size:22px;margin:4px 0 14px}h2{font-size:16px;margin:0 0 10px}
@@ -57,8 +57,8 @@ td.ctl{width:92px;white-space:nowrap}
 .side .logo:hover{text-decoration:none}
 .side nav{flex:1;overflow-y:auto;display:flex;flex-direction:column}
 .side nav a,.side .out button{display:flex;align-items:center;gap:12px;padding:11px 22px;color:var(--mute);font-size:14.5px;border:0;background:none;width:100%;text-align:left;cursor:pointer;font-family:inherit;border-radius:0;position:relative}
-.side nav a:hover,.side .out button:hover{color: antiquewhite; background:rgba(116, 4, 4, 0.856);text-decoration:none;filter:none}
-.side nav a[aria-current=page]{color:var(--brand);font-weight:600;background:rgba(0, 79, 110, 0.09)}
+.side nav a:hover,.side .out button:hover{color:var(--brand);background:rgba(14,143,184,.06);text-decoration:none;filter:none}
+.side nav a[aria-current=page]{color:var(--brand);font-weight:600;background:rgba(14,143,184,.09)}
 .side nav a[aria-current=page]::after{content:"";position:absolute;right:0;top:6px;bottom:6px;width:3px;border-radius:3px 0 0 3px;background:var(--brand)}
 .side .grp{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);opacity:.7;padding:16px 22px 4px}
 .side .out{margin:0;border-top:1px solid var(--line);padding-top:8px}
@@ -87,17 +87,27 @@ button,.btn{border-radius:9px}
 
 .online-card{border-top:4px solid var(--online)}.online-card h2 a{font-size:13px;font-weight:400;margin-left:8px}
 .mini-kpis{display:flex;gap:22px;flex-wrap:wrap;margin-bottom:10px}.mini-kpis .n{font-size:22px;font-weight:700}.mini-kpis .l{font-size:12px;color:var(--mute)}
-
-/* ---- filter toolbar layout ---- */
-.filter-toolbar {display: flex;flex-direction: row; flex-wrap: nowrap; align-items: flex-end; gap: 10px; overflow-x: auto;}
-.filter-toolbar > div { flex: 0 0 auto; min-width: 0;}
-.filter-toolbar .filter-search { flex: 1 1 200px; min-width: 180px;}
-.filter-toolbar .filter-field { flex: 0 0 140px;}
-.filter-toolbar .filter-checkbox { flex: 0 0 auto; min-width: auto; padding-bottom: 8px; white-space: nowrap;}
-.filter-toolbar .filter-checkbox label { display: flex; align-items: center; gap: 5px; margin: 0;}
-.filter-toolbar .filter-checkbox input { width: auto; margin: 0;}
-.filter-toolbar .filter-action { flex: 0 0 auto; min-width: auto;}
-.filter-toolbar .filter-action button {white-space: nowrap;}
+/* One-line filter bar (search grows, small fixed-width fields, checkboxes stacked, button at the end) */
+.filterbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+.filterbar>div{min-width:0}
+.filterbar label{margin:0 0 4px;white-space:nowrap}
+.filterbar input,.filterbar select{width:100%}
+.filterbar .f-search{flex:1 1 110px;min-width:110px}
+.filterbar .f-sel{flex:0 0 104px}.filterbar .f-wide{flex:0 0 170px}
+.filterbar .f-date{flex:0 0 146px}
+.filterbar .f-chk{flex:0 0 auto}
+.filterbar .f-chk label{display:flex;flex-direction:column;align-items:center;gap:5px;margin:0;padding:0 2px 6px;cursor:pointer;font-size:13px}
+.filterbar .f-chk input{width:auto;margin:0}
+.filterbar .f-btn{flex:0 0 auto}
 
 .side .logo img{display:block;max-width:180px;max-height:60px;width:auto;height:auto}
 .login .logo img{display:block;max-width:240px;max-height:80px;width:auto;height:auto;margin:0 auto 16px}
+.btn {white-space: nowrap;}
+
+.report-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end}
+.report-controls > div { flex: 1 1 0; min-width: 0}
+
+.report-controls input,
+.report-controls select,
+.report-controls button,
+.report-controls a.btn { width: 100%; box-sizing: border-box; white-space: nowrap}

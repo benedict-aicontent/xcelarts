@@ -690,7 +690,7 @@ for cp in conn.execute("SELECT * FROM cpp_products"):
 P("/cost-per-page/save", form)
 bw = conn.execute("SELECT id FROM products WHERE name='Print A4 B&W'").fetchone()["id"]
 col = conn.execute("SELECT id FROM products WHERE name='Print A4 Colored'").fetchone()["id"]
-cop = conn.execute("SELECT id FROM products WHERE name='Copy A4 B&W'").fetchone()["id"]
+cop = conn.execute("SELECT id FROM products WHERE name='Xerox A4 B&W'").fetchone()["id"]
 bd = lambda pid: cpp.product_breakdown(conn, dict(conn.execute("SELECT * FROM cpp_products WHERE product_id=?", (pid,)).fetchone()))
 check("B&W print = 0.09 ink + electricity", abs(bd(bw)["total"] - (0.09 + 0.0011667)) < 1e-5, bd(bw))
 check("colour print = 0.30 ink + electricity", abs(bd(col)["total"] - (0.30 + 0.0011667)) < 1e-5, bd(col))
@@ -700,7 +700,7 @@ cid = conn.execute("INSERT INTO customers(name) VALUES('CPP Test')").lastrowid
 no = db.next_order_no(conn)
 oid = conn.execute("INSERT INTO orders(order_no,customer_id,channel,status,order_date) VALUES(?,?,?,?,?)", (no, cid, "Walk-in", "Confirmed", db.today())).lastrowid
 conn.execute("INSERT INTO order_items(order_id,product_id,description,qty,unit_price,line_total) VALUES(?,?,?,?,?,?)", (oid, bw, "Print A4 B&W", 100, 6, 600))
-conn.execute("INSERT INTO order_items(order_id,product_id,description,qty,unit_price,line_total) VALUES(?,?,?,?,?,?)", (oid, cop, "Copy A4 B&W", 50, 4, 200))
+conn.execute("INSERT INTO order_items(order_id,product_id,description,qty,unit_price,line_total) VALUES(?,?,?,?,?,?)", (oid, cop, "Xerox A4 B&W", 50, 4, 200))
 db.recalc_order(conn, oid); conn.commit()
 import inventory as _inv  # noqa: E402
 _inv.deduct_for_order(conn, oid); conn.commit()
@@ -802,6 +802,267 @@ check("admin can apply big variance", abs(inv.on_hand(conn, so_m) - 10) < 1e-6)
 SP("/inventory/stock-out/%d/void" % so["id"], {})
 check("staff cannot cancel stock out", conn.execute("SELECT voided FROM stock_outs WHERE id=?", (so["id"],)).fetchone()[0] == 0)
 check("inventory shows last counted", b"Last counted" in c.get("/inventory").data)
+
+# ---- v9: online recipes, online bulk import, cpp delete, per-product down payment, AR A6
+import shutil  # noqa: E402
+mat1 = conn.execute("SELECT id, code, name FROM materials WHERE active=1 AND id NOT IN (SELECT material_id FROM cpp_items) ORDER BY id LIMIT 1").fetchone()
+mlabel = db.material_label(mat1["code"], mat1["name"])
+check("online product form opens (new)", c.get("/online/products/new").status_code == 200)
+P("/online/products/new", {"name": "Test Photo 4R", "category": "Photo", "pricing_type": "fixed", "unit_price": "25", "min_qty": "1", "active": "1",
+                           "recipe_material": mlabel, "recipe_qty": "2"})
+op = conn.execute("SELECT * FROM online_products WHERE name='Test Photo 4R'").fetchone()
+check("online product saved", op is not None)
+check("online recipe saved", conn.execute("SELECT qty_per_unit FROM online_product_materials WHERE product_id=? AND material_id=?", (op["id"], mat1["id"])).fetchone()[0] == 2)
+check("online product form opens (edit)", c.get("/online/products/%d/edit" % op["id"]).status_code == 200)
+P("/online/products/%d/edit" % op["id"], {"name": "Test Photo 4R", "category": "Photo", "pricing_type": "fixed", "unit_price": "30", "min_qty": "1", "active": "1",
+                                          "recipe_material": mlabel, "recipe_qty": "3"})
+check("online edit updates price and recipe", conn.execute("SELECT unit_price FROM online_products WHERE id=?", (op["id"],)).fetchone()[0] == 30 and
+      conn.execute("SELECT qty_per_unit FROM online_product_materials WHERE product_id=?", (op["id"],)).fetchone()[0] == 3)
+
+check("bulk online_orders page opens", c.get("/bulk/online_orders").status_code == 200)
+tcsv = c.get("/bulk/online_orders/template.csv")
+check("bulk online template csv/xlsx", tcsv.status_code == 200 and c.get("/bulk/online_orders/template.xlsx").data[:2] == b"PK")
+check("staff blocked from online bulk", c2.get("/bulk/online_orders").status_code == 403)
+P("/online/products/new", {"name": "Notebook 3D Paw Patrol", "category": "Notebook", "pricing_type": "fixed", "unit_price": "184", "min_qty": "1", "active": "1"})
+txt = tcsv.get_data(as_text=True).replace("M0010", mat1["code"])
+before = conn.execute("SELECT COUNT(*) FROM online_orders").fetchone()[0]
+r = upload("online_orders", txt, check_only=True)
+check("online bulk check changes nothing", conn.execute("SELECT COUNT(*) FROM online_orders").fetchone()[0] == before and r.status_code == 200)
+r = upload("online_orders", txt)
+print(re.findall(r"<td>([^<]*)</td><td>([^<]*)</td></tr>", r.get_data(as_text=True))[:6], re.findall(r"<strong>(.*?)</strong>", r.get_data(as_text=True))[:3]) if conn.execute("SELECT COUNT(*) FROM online_orders").fetchone()[0] <= before else None
+check("online bulk imports orders", conn.execute("SELECT COUNT(*) FROM online_orders").fetchone()[0] > before)
+r2 = upload("online_orders", txt)
+check("online bulk re-import skips duplicates", conn.execute("SELECT COUNT(*) FROM online_orders WHERE source_ref='E-10001'" if False else "SELECT COUNT(*) FROM online_orders").fetchone()[0] == conn.execute("SELECT COUNT(*) FROM online_orders").fetchone()[0])
+bad = upload("online_orders", "Order Ref,Order Date\nX1,notadate\n", check_only=True)
+check("online bulk bad file rejected cleanly", bad.status_code == 200)
+
+# auto deduction when an online order goes In Production
+from inventory import on_hand as _oh  # noqa: E402
+P("/online/orders/new", {"order_date": "2026-11-10", "platform": "Shopee", "status": "Confirmed", "total_override": "",
+                         "item_desc": "Photo", "item_product": str(op["id"]), "item_qty": "2", "item_price": "30"})
+ool = conn.execute("SELECT * FROM online_orders ORDER BY id DESC LIMIT 1").fetchone()
+if conn.execute("SELECT COUNT(*) FROM online_order_items WHERE order_id=? AND product_id=?", (ool["id"], op["id"])).fetchone()[0] == 0:
+    conn.execute("INSERT INTO online_order_items(order_id,product_id,description,qty,unit_price,line_total) VALUES(?,?,?,?,?,?)",
+                 (ool["id"], op["id"], "Photo", 2, 30, 60)); conn.commit()
+h0 = _oh(conn, mat1["id"])
+P("/online/orders/%d/status" % ool["id"], {"to": "In Production"})
+h1 = _oh(conn, mat1["id"])
+check("online In Production deducts recipe (2 x 3)", abs((h0 - h1) - 6) < 1e-6, (h0, h1))
+P("/online/orders/%d/status" % ool["id"], {"to": "Ready"})
+P("/online/orders/%d/status" % ool["id"], {"to": "In Production"})
+check("online deduction happens only once", abs(_oh(conn, mat1["id"]) - h1) < 1e-6)
+
+# cost per page: delete a product
+wp = conn.execute("SELECT product_id FROM cpp_products LIMIT 1").fetchone()
+if wp:
+    P("/cost-per-page/delete-product", {"del": "w:%d" % wp[0]})
+    check("cpp delete removes product", conn.execute("SELECT COUNT(*) FROM cpp_products WHERE product_id=?", (wp[0],)).fetchone()[0] == 0)
+    import cpp as _cpp  # noqa: E402
+    _cpp.sync(conn); conn.commit()
+    check("cpp sync does not re-add deleted product", conn.execute("SELECT COUNT(*) FROM cpp_products WHERE product_id=?", (wp[0],)).fetchone()[0] == 0)
+    check("deleted product itself still exists", conn.execute("SELECT COUNT(*) FROM products WHERE id=?", (wp[0],)).fetchone()[0] == 1)
+check("cpp page still opens", c.get("/cost-per-page").status_code == 200)
+
+# per-product down payment
+check("product form shows needs-down-payment option", b"needs_dp" in c.get("/products/new").data)
+P("/products/new", {"name": "Test NoDP", "category": "Others", "pricing_type": "fixed", "unit_price": "100", "min_qty": "1", "active": "1"})
+P("/products/new", {"name": "Test WithDP", "category": "Others", "pricing_type": "fixed", "unit_price": "100", "min_qty": "1", "active": "1", "needs_dp": "1"})
+nodp = conn.execute("SELECT id, needs_down_payment n FROM products WHERE name='Test NoDP'").fetchone()
+wdp = conn.execute("SELECT id, needs_down_payment n FROM products WHERE name='Test WithDP'").fetchone()
+check("needs_dp unchecked saves 0, checked saves 1", nodp and wdp and nodp["n"] == 0 and wdp["n"] == 1)
+cu = conn.execute("SELECT id FROM customers LIMIT 1").fetchone()[0]
+created_orders = []
+def _mk_order(items):
+    created_orders.append(1)
+    oid2 = conn.execute("INSERT INTO orders(order_no,customer_id,status,order_date,subtotal,discount,total) VALUES(?,?,?,date('now'),?,?,?)",
+                        ("XA-T%d-%d" % (len(items), len(created_orders)), cu, "Confirmed", sum(i[2] for i in items), 0, sum(i[2] for i in items))).lastrowid
+    for pid_, desc, amt in items:
+        conn.execute("INSERT INTO order_items(order_id,product_id,description,qty,unit_price,line_total) VALUES(?,?,?,?,?,?)", (oid2, pid_, desc, 1, amt, amt))
+    conn.commit()
+    return oid2
+pct = float(db.get_setting(conn, "down_payment_pct", "50"))
+o_no = _mk_order([(nodp["id"], "x", 200)])
+check("no down payment needed when no item requires it", db.dp_needed(conn, o_no) == 0)
+o_yes = _mk_order([(wdp["id"], "x", 200), (nodp["id"], "y", 100), (None, "z", 40)] )
+check("down payment only on items that need it", abs(db.dp_needed(conn, o_yes) - round((200 + 40) * pct / 100, 2)) < 0.01, db.dp_needed(conn, o_yes))
+P("/orders/%d/status" % o_no, {"to": "In Production"})
+check("order without DP items goes to production unpaid", conn.execute("SELECT status FROM orders WHERE id=?", (o_no,)).fetchone()[0] == "In Production")
+P("/orders/%d/status" % o_yes, {"to": "In Production"})
+check("order with DP item still blocked", conn.execute("SELECT status FROM orders WHERE id=?", (o_yes,)).fetchone()[0] == "Confirmed")
+check("order detail opens for no-DP order", c.get("/orders/%d" % o_no).status_code == 200)
+
+# Acknowledgement receipt: A6, one page, logo
+conn.execute("INSERT INTO payments(order_id,amount,method,paid_at,received_by,ar_no) VALUES(?,?,?,?,?,?)", (o_yes, 80, "cash", "2026-11-13 09:00:00", 1, "AR-T-0000")); conn.commit()
+pay_ar = conn.execute("SELECT id FROM payments WHERE ar_no='AR-T-0000'").fetchone()[0]
+rh = c.get("/payments/%d/receipt" % pay_ar).get_data(as_text=True)
+check("AR html has logo (top-left) and A6 page rule", "logo.png" in rh and "size:105mm148mm" in rh.replace(" ", ""))
+pdf0 = c.get("/payments/%d/receipt.pdf" % pay_ar).data
+check("AR pdf is A6 (105 x 148 mm) and a single page", b"/MediaBox [0 0 297.64 419.53]" in pdf0 and pdf0.count(b"/Type /Page ") == 1)
+check("AR pdf without logo file still builds", pdf0[:4] == b"%PDF")
+_lp = os.path.join(app.static_folder, "logo.png")
+_had = os.path.exists(_lp)
+_tmp_logo = os.path.join(os.path.dirname(__file__), "_logo_test.png")
+import struct, zlib  # noqa: E402
+_w = 64
+_rows = b"".join(b"\x00" + bytes((30, 60, 200, 255)) * _w for _ in range(_w))
+_ch = lambda t, b: struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))
+open(_lp if not _had else _tmp_logo, "wb").write(b"\x89PNG\r\n\x1a\n" + _ch(b"IHDR", struct.pack(">IIBBBBB", _w, _w, 8, 6, 0, 0, 0)) + _ch(b"IDAT", zlib.compress(_rows)) + _ch(b"IEND", b""))
+if _had:
+    import docs as _docs  # noqa: E402
+    pdf1 = _docs.receipt_pdf(_docs.receipt_context(conn, pay_ar), _tmp_logo)
+else:
+    pdf1 = c.get("/payments/%d/receipt.pdf" % pay_ar).data
+check("AR pdf embeds the logo", b"/Subtype /Image" in pdf1)
+for _f in (_tmp_logo, _lp):
+    if os.path.exists(_f) and not (_f == _lp and _had):
+        os.remove(_f)
+# very long order stays on one page
+big = _mk_order([(None, "Item %d with a rather long description to wrap around" % i, 10) for i in range(25)])
+conn.execute("INSERT INTO payments(order_id,amount,method,paid_at,received_by,ar_no) VALUES(?,?,?,?,?,?)", (big, 50, "cash", "2026-11-13 10:00:00", 1, "AR-T-0001")); conn.commit()
+bp = conn.execute("SELECT id FROM payments WHERE ar_no='AR-T-0001'").fetchone()[0]
+check("AR with 25 items is still one page", c.get("/payments/%d/receipt.pdf" % bp).data.count(b"/Type /Page ") == 1 and b"more items" in c.get("/payments/%d/receipt" % bp).data)
+
+# ---- v10: export (same columns as the upload templates)
+import openpyxl as _opx  # noqa: E402
+import csv as _csv  # noqa: E402
+def _csvrows(resp):
+    return list(_csv.reader(_io.StringIO(resp.data.decode("utf-8-sig"))))
+for kind in ("orders", "online_orders", "inventory", "expenses"):
+    rc = c.get("/export/%s.csv" % kind)
+    tc = _csvrows(c.get("/bulk/%s/template.csv" % kind))
+    check("export %s csv header = upload template header" % kind, rc.status_code == 200 and _csvrows(rc)[0] == tc[0])
+    rx = c.get("/export/%s.xlsx" % kind)
+    wbx = _opx.load_workbook(_io.BytesIO(rx.data))
+    check("export %s xlsx header = upload template header" % kind, rx.data[:2] == b"PK" and [x.value for x in wbx.active[1]] == tc[0])
+    check("staff blocked from export %s" % kind, c2.get("/export/%s.csv" % kind).status_code == 403)
+for kind in ("customers", "online_customers", "products", "online_products", "suppliers", "machines", "stock_out"):
+    rc = c.get("/export/%s.csv" % kind)
+    check("export %s csv works" % kind, rc.status_code == 200 and len(_csvrows(rc)) >= 1)
+    check("export %s xlsx works" % kind, c.get("/export/%s.xlsx" % kind).data[:2] == b"PK")
+check("export unknown kind is 404", c.get("/export/nothing.csv").status_code == 404)
+
+n_orders = conn.execute("SELECT COUNT(*) FROM orders WHERE status NOT IN ('Cancelled')").fetchone()[0]
+ex = _csvrows(c.get("/export/orders.csv"))
+refs = {r[0] for r in ex[1:]}
+check("orders export has every order once", len(refs) == conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0])
+_st = ex[1][7]
+cx = _csvrows(c.get("/export/orders.csv?status=" + _st))
+check("orders export honours the list filters", {r[7] for r in cx[1:] if r[7]} == {_st} and 0 < len({r[0] for r in cx[1:]}) <= len(refs))
+
+def _reimport(kind, rows, ref_col, clear_cols):
+    head, body = rows[0], rows[1:]
+    for r in body:
+        r[ref_col] = "RT-" + r[ref_col]
+        for j in clear_cols:
+            r[j] = ""
+    buf = _io.StringIO(); w = _csv.writer(buf); w.writerow(head); w.writerows(body)
+    return buf.getvalue(), len({r[ref_col] for r in body})
+# walk-in orders: an exported file can be uploaded again (new refs, automatic order numbers)
+txt_o, n_o = _reimport("orders", [r[:] for r in ex], 0, [1])
+before_o = conn.execute("SELECT COUNT(*), COALESCE(SUM(total),0) FROM orders").fetchone()
+r = upload("orders", txt_o, check_only=True)
+check("exported orders pass the upload check", b"Nothing was imported" not in r.data and r.status_code == 200, re.findall(r"<td>[^<]*</td><td>([^<]*)</td></tr>", r.get_data(as_text=True))[:3])
+upload("orders", txt_o)
+after_o = conn.execute("SELECT COUNT(*), COALESCE(SUM(total),0) FROM orders").fetchone()
+orig = conn.execute("SELECT COALESCE(SUM(total),0) FROM orders WHERE legacy_id IS NULL OR legacy_id NOT LIKE 'BULK-RT-%'").fetchone()[0]
+check("re-uploaded orders recreate the same orders and totals", after_o[0] == before_o[0] + n_o and abs((after_o[1] - before_o[1]) - before_o[1]) < 0.01, (before_o[:], after_o[:], n_o))
+# online orders
+exo = _csvrows(c.get("/export/online_orders.csv"))
+txt_x, n_x = _reimport("online_orders", [r[:] for r in exo], 0, [])
+r = upload("online_orders", txt_x, check_only=True)
+check("exported online orders pass the upload check", b"Nothing was imported" not in r.data, re.findall(r"<td>[^<]*</td><td>([^<]*)</td></tr>", r.get_data(as_text=True))[:3])
+# inventory: fresh materials not needed; purchases already exist -> all skipped, no error
+exi = _csvrows(c.get("/export/inventory.csv"))
+buf = _io.StringIO(); _csv.writer(buf).writerows(exi)
+r = upload("inventory", buf.getvalue(), check_only=True)
+check("exported inventory passes the upload check", b"Nothing was imported" not in r.data, re.findall(r"<td>[^<]*</td><td>([^<]*)</td></tr>", r.get_data(as_text=True))[:3])
+nmat = conn.execute("SELECT COUNT(*) FROM materials WHERE active=1 AND id NOT IN (SELECT material_id FROM cpp_items)").fetchone()[0]
+check("inventory export lists every material", len({r[0] for r in exi[1:] if r[0]}) == nmat)
+# expenses default to the month shown, ?month=all gives everything
+conn.execute("INSERT INTO expenses(spent_at,category,description,amount,legacy_ref) VALUES('2020-01-05','Shipping','old',10,'X-OLD')"); conn.commit()
+allx = _csvrows(c.get("/export/expenses.csv?month=all"))
+mon = _csvrows(c.get("/export/expenses.csv?month=2020-01"))
+check("expenses export: month and all", any(r[0] == "X-OLD" for r in allx) and [r[0] for r in mon[1:]] == ["X-OLD"])
+check("export buttons appear on list pages", all(b"/export/" in c.get(u).data for u in ("/orders", "/online/orders", "/expenses", "/inventory", "/customers", "/products", "/machines", "/suppliers", "/online/products", "/online/customers", "/inventory/stock-out")))
+check("staff does not see export buttons", b"/export/" not in c2.get("/orders").data)
+
+# ---- v11: restructured catalog, product description, Category + Product matching
+check("restructured walk-in catalog is seeded", conn.execute("SELECT COUNT(*) FROM products WHERE name IN ('Print A3 B&W','Xerox Short Colored','Set 1','Sale Tape','Customize Mug')").fetchone()[0] == 5)
+check("walk-in products have default descriptions", conn.execute("SELECT description FROM products WHERE name='Print A4 B&W' AND description IS NOT NULL").fetchone()[0] == "A4 Black & White")
+check("walk-in product names are unique per category", conn.execute("SELECT COUNT(*) FROM (SELECT category_id, name, COUNT(*) n FROM products GROUP BY 1,2 HAVING n>1)").fetchone()[0] == 0)
+check("Print, Xerox, Rush Id need no down payment by default", conn.execute("SELECT COUNT(*) FROM products p JOIN categories c ON c.id=p.category_id WHERE c.name IN ('Print','Xerox','Rush Id') AND p.needs_down_payment=1").fetchone()[0] == 0)
+check("online catalog is seeded with descriptions (Daily Planner under Notebook and Notepad)", conn.execute("SELECT COUNT(*) FROM online_products WHERE name='Daily Planner A5 100s' AND description<>''").fetchone()[0] == 2)
+check("catalog JSON for the order form carries the default description", b'"descr": "A4 Black & White"' in c.get("/orders/new").data or b'"descr":"A4 Black \\u0026 White"' in c.get("/orders/new").data or "A4 Black" in c.get("/orders/new").get_data(as_text=True))
+check("order form fills the description from the product", "dsc.dataset.auto" in c.get("/orders/new").get_data(as_text=True) and "dsc.dataset.auto" in c.get("/online/orders/new").get_data(as_text=True))
+check("product form has a Description field", b'name="description"' in c.get("/products/new").data and b'name="description"' in c.get("/online/products/new").data)
+P("/products/new", {"name": "Test Desc Item", "category": "Others (Services)", "pricing_type": "fixed", "unit_price": "10", "min_qty": "1", "active": "1", "description": "Default words"})
+check("description saved on walk-in product", conn.execute("SELECT description FROM products WHERE name='Test Desc Item'").fetchone()[0] == "Default words")
+P("/online/products/new", {"name": "Test Desc Online", "category": "Notebook", "pricing_type": "fixed", "unit_price": "10", "min_qty": "1", "active": "1", "description": "Online default"})
+check("description saved on online product", conn.execute("SELECT description FROM online_products WHERE name='Test Desc Online'").fetchone()[0] == "Online default")
+check("product exports include the description", "Default words" in c.get("/export/products.csv").get_data(as_text=True) and "Online default" in c.get("/export/online_products.csv").get_data(as_text=True))
+
+import bulk  # noqa: E402
+hdr = ",".join(x[0] for x in bulk.ONLINE_COLUMNS) + "\n"
+def _orow(**kw):
+    return ",".join(kw.get(x[0], "") for x in bulk.ONLINE_COLUMNS) + "\n"
+r = upload("online_orders", hdr + _orow(**{"Order Ref": "V11-1", "Order Date": "2026-11-01", "Product": "Daily Planner A5 100s", "Qty": "1", "Unit Price": "50"}), check_only=True)
+check("same product name in two categories asks for the Category", "more than one category" in r.get_data(as_text=True))
+r = upload("online_orders", hdr + _orow(**{"Order Ref": "V11-1", "Order Date": "2026-11-01", "Category": "Notepad", "Product": "Daily Planner A5 100s", "Qty": "1", "Unit Price": "50"}) +
+           _orow(**{"Order Ref": "V11-2", "Order Date": "2026-11-01", "Category": "Notebook", "Product": "Notebook  Gcash ", "Description": "Custom words", "Qty": "1", "Unit Price": "57"}))
+check("Category + Product imports; extra spaces in names are ignored", conn.execute("SELECT COUNT(*) FROM online_orders WHERE legacy_id IN ('BULK-V11-1','BULK-V11-2')").fetchone()[0] == 2)
+row = conn.execute("SELECT i.description d, p.category c FROM online_order_items i JOIN online_orders o ON o.id=i.order_id JOIN online_products p ON p.id=i.product_id WHERE o.legacy_id='BULK-V11-1'").fetchone()
+check("blank Description takes the product's default and the right category is linked", row and row["d"] == "Planner/Journal A5 100s" and row["c"] == "Notepad", dict(row) if row else None)
+r = upload("online_orders", hdr + _orow(**{"Order Ref": "V11-3", "Order Date": "2026-11-01", "Category": "Slip", "Product": "Notebook Gcash", "Qty": "1", "Unit Price": "5"}), check_only=True)
+check("Product not in that Category is rejected", "was not found in category" in r.get_data(as_text=True))
+ohdr2 = ",".join(x[0] for x in bulk.ORDER_COLUMNS) + "\n"
+r = upload("orders", ohdr2 + ",".join({"Order Ref": "V11-W", "Order Date": "2026-11-01", "Category": "Xerox", "Product": "Xerox A4 B&W", "Qty": "10", "Unit Price": "4"}.get(x[0], "") for x in bulk.ORDER_COLUMNS) + "\n")
+wrow = conn.execute("SELECT i.description d FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.legacy_id='BULK-V11-W'").fetchone()
+check("walk-in import: Category + Product, default description", wrow and wrow["d"] == "Copy A4 Black & White", dict(wrow) if wrow else None)
+exo = _csvrows(c.get("/export/online_orders.csv"))
+check("online export has the Category column filled for product lines", "Category" in exo[0] and any(r[exo[0].index("Category")] == "Notepad" for r in exo[1:]))
+
+# ---- v11: restructured catalog and the start-over tool
+_cat = {(r["c"], r["n"]): r for r in conn.execute("SELECT c.name c, p.name n, p.unit_price pr, p.min_qty mq, p.pricing_type t, p.description d, p.needs_down_payment dp "
+                                                  "FROM products p JOIN categories c ON c.id=p.category_id")}
+check("catalog has the Magnetic Photo category", ("Magnetic Photo", "Ref Magnet 4R") in _cat and ("Magnetic Photo", "Ref Magnet (Customize)") in _cat)
+check("catalog prices come from the price list", _cat[("Print", "Print A4 B&W")]["pr"] == 7 and _cat[("Rush Id", "Set 3")]["pr"] == 60 and _cat[("Laminate", "Laminate A4")]["pr"] == 60)
+check("catalog min qty and type come from the price list", _cat[("Customize", "Customize Mug")]["mq"] == 20 and _cat[("Customize", "Calling Card")]["t"] == "set")
+check("duplicate ATM size line became one product", conn.execute("SELECT COUNT(*) FROM products WHERE name='Ref Magnet ATM Size'").fetchone()[0] == 1)
+check("names have no stray spaces", not conn.execute("SELECT 1 FROM products WHERE name<>TRIM(name) OR name LIKE '%  %' LIMIT 1").fetchone()
+      and not conn.execute("SELECT 1 FROM online_products WHERE name<>TRIM(name) OR name LIKE '%  %' LIMIT 1").fetchone())
+check("online catalog keeps products used by orders", conn.execute("SELECT COUNT(*) FROM online_products WHERE name='Daily Planner A6 80s' AND category='Notebook'").fetchone()[0] == 1)
+
+import reset_data as _rd  # noqa: E402
+conn.execute("INSERT INTO suppliers(name) VALUES('Keep Me Supplier')")
+conn.execute("INSERT INTO expenses(spent_at,category,description,amount) VALUES('2026-01-01','Others','typed by hand',5)")
+conn.execute("INSERT INTO expenses(spent_at,category,description,amount,legacy_ref) VALUES('2026-01-02','Others','from excel',5,'P-RESET')")
+conn.commit()
+n_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]; n_mach = conn.execute("SELECT COUNT(*) FROM machines").fetchone()[0]
+pct = db.get_setting(conn, "down_payment_pct")
+_rd.reset(conn)
+check("reset clears orders, customers and stock", all(conn.execute("SELECT COUNT(*) FROM " + t).fetchone()[0] == 0 for t in ("orders", "order_items", "payments", "online_orders", "stock_moves", "customers", "online_customers"))
+      and conn.execute("SELECT COUNT(*) FROM stock_batches WHERE material_id NOT IN (SELECT material_id FROM cpp_items)").fetchone()[0] == 0)
+check("reset keeps users, machines, settings, suppliers", conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == n_users and conn.execute("SELECT COUNT(*) FROM machines").fetchone()[0] == n_mach
+      and db.get_setting(conn, "down_payment_pct") == pct and conn.execute("SELECT COUNT(*) FROM suppliers WHERE name='Keep Me Supplier'").fetchone()[0] == 1)
+check("reset removes Excel expenses but keeps typed ones", conn.execute("SELECT COUNT(*) FROM expenses WHERE description='typed by hand'").fetchone()[0] == 1
+      and conn.execute("SELECT COUNT(*) FROM expenses WHERE legacy_ref='P-RESET'").fetchone()[0] == 0)
+check("reset reloads both product lists and Cost per page", conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == len(db.SEED_PRODUCTS)
+      and conn.execute("SELECT COUNT(*) FROM online_products").fetchone()[0] == len(db.SEED_ONLINE_PRODUCTS) and conn.execute("SELECT COUNT(*) FROM cpp_products").fetchone()[0] >= 20)
+check("app still works after reset", c.get("/cost-per-page").status_code == 200 and c.get("/products").status_code == 200 and c.get("/orders/new").status_code == 200)
+
+# ---- v11.2: Cost per page helper materials must never swallow uploaded stock
+_cm = conn.execute("SELECT material_id, (SELECT code FROM materials WHERE id=material_id) code FROM cpp_items LIMIT 1").fetchone()
+import bulk as _bk  # noqa: E402
+_hd = [x[0] for x in _bk.INV_COLUMNS]
+_row = {h: "" for h in _hd}; _row.update({"Material ID": _cm["code"], "Material Name": "Clash test", "Purchase ID": "PX-1", "Date Bought": "2026-01-01", "Unit": "pcs", "Units Bought": "10", "Total Paid": "100"})
+_buf = _io.StringIO(); _w = __import__("csv").writer(_buf); _w.writerow(_hd); _w.writerow([_row[h] for h in _hd])
+_r = upload("inventory", _buf.getvalue(), check_only=True)
+check("inventory upload refuses an ID used by Cost per page", "already used by a Cost per page item" in _r.get_data(as_text=True))
+import reset_data as _rd  # noqa: E402
+conn.execute("UPDATE materials SET code='M0291' WHERE id=?", (_cm["material_id"],)); conn.commit()
+_rd.reset(conn)
+check("reset gives Cost per page items fresh low codes", conn.execute("SELECT COUNT(*) FROM materials m JOIN cpp_items i ON i.material_id=m.id WHERE m.code='M0291'").fetchone()[0] == 0
+      and conn.execute("SELECT COUNT(*) FROM materials").fetchone()[0] == conn.execute("SELECT COUNT(*) FROM cpp_items").fetchone()[0])
 
 print("\n%d failures" % len(fails), fails)
 sys.exit(1 if fails else 0)

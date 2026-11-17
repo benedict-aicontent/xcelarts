@@ -1,29 +1,58 @@
 {% extends "base.html" %}{% block title %}{{ payment.ar_no }}{% endblock %}
 {% block content %}
-<p class="noprint actions"><button onclick="window.print()">Print</button>
+<style>
+/* Acknowledgement Receipt: A6 (105 x 148 mm), always one page */
+.ar{max-width:105mm;margin:auto;font-size:12px;line-height:1.3}
+.ar .hd{display:flex;align-items:center;gap:3mm}
+.ar .hd img{width:16mm;height:16mm;object-fit:contain;flex:none}
+.ar .hd h1{margin:0;font-size:15px;line-height:1.15}
+.ar .hd .mute{font-size:10.5px}
+.ar h2{margin:3mm 0 2mm;text-align:center;font-size:12.5px;letter-spacing:.3px}
+.ar table{width:100%;border-collapse:collapse}
+.ar td,.ar th{padding:1px 2px;vertical-align:top}
+.ar .meta td:nth-child(odd){width:17%}
+.ar .items{margin-top:2.5mm}
+.ar .items th{font-size:10.5px;border-bottom:1px solid #000;text-align:left}
+.ar .items th.r{text-align:right}
+.ar .items td{border-bottom:1px solid #ddd}
+.ar .d{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ar .tot td{font-weight:700}
+.ar .sig{display:flex;justify-content:space-between;margin-top:9mm;text-align:center;font-size:10.5px}
+.ar .sig div{width:44%;border-top:1px solid;padding-top:2px}
+.ar .foot{text-align:center;font-size:9.5px;margin-top:3mm}
+@page{size:105mm 148mm;margin:5mm}
+@media print{
+  .ar{max-width:none;width:95mm;max-height:137mm;overflow:hidden;font-size:8.5pt;break-inside:avoid;page-break-inside:avoid}
+  .ar .hd h1{font-size:11pt}.ar .hd .mute{font-size:7.5pt}.ar h2{font-size:9pt}
+  .ar .items th,.ar .sig{font-size:7.5pt}.ar .foot{font-size:7pt}
+}
+</style>
+<p class="noprint actions"><button onclick="window.print()">Print (A6)</button>
   <a class="btn sec" href="{{ url_for('receipt_pdf', pid=payment.id) }}">PDF</a>
   <a class="btn sec" href="{{ url_for('order_detail', oid=order.id) }}">Back to order</a></p>
-<div class="card" style="max-width:560px;margin:auto">
-  <div style="text-align:center"><h1 style="margin:0">{{ biz.business_name }}</h1>
-    {% if biz.business_address %}<div class="mute">{{ biz.business_address }}</div>{% endif %}
-    {% if biz.business_contact %}<div class="mute">{{ biz.business_contact }}</div>{% endif %}
-    <div class="mute">{% if biz.business_tin %}TIN: {{ biz.business_tin }} · {% endif %}NON-VAT</div>
-    <h2 style="margin-top:14px">ACKNOWLEDGEMENT RECEIPT{% if payment.voided %} (VOID){% endif %}</h2></div>
-  <table>
+{% set MAX = 8 %}{% set shown = items[:MAX] %}{% set rest = items[MAX:] %}
+<div class="card ar">
+  <div class="hd">
+    <img src="{{ url_for('static', filename='logo.png') }}" alt="" onerror="this.style.display='none'">
+    <div><h1>{{ biz.business_name }}</h1>
+      {% if biz.business_address %}<div class="mute">{{ biz.business_address }}</div>{% endif %}
+      {% if biz.business_contact %}<div class="mute">{{ biz.business_contact }}</div>{% endif %}
+      <div class="mute">{% if biz.business_tin %}TIN: {{ biz.business_tin }} · {% endif %}NON-VAT</div></div></div>
+  <h2>ACKNOWLEDGEMENT RECEIPT{% if payment.voided %} (VOID){% endif %}</h2>
+  <table class="meta">
     <tr><td class="mute">AR No.</td><td>{{ payment.ar_no }}</td><td class="mute">Date</td><td>{{ payment.paid_at[:10] }}</td></tr>
-    <tr><td class="mute">Received from</td><td>{{ order.customer }}</td><td class="mute">Order #</td><td>{{ order.order_no }}</td></tr>
-    <tr><td class="mute">Payment</td><td>{{ method_label }}{% if payment.reference_no %} · {{ payment.reference_no }}{% endif %}</td><td class="mute">Received by</td><td>{{ received_by }}</td></tr>
+    <tr><td class="mute">From</td><td>{{ order.customer }}</td><td class="mute">Order #</td><td>{{ order.order_no }}</td></tr>
+    <tr><td class="mute">Payment</td><td>{{ method_label }}{% if payment.reference_no %} · {{ payment.reference_no }}{% endif %}</td><td class="mute">By</td><td>{{ received_by }}</td></tr>
   </table>
-  <table style="margin-top:12px"><tr><th>Description</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th></tr>
-    {% for i in items %}<tr><td>{{ i.description or i.legacy_type }}</td><td class="r">{{ '%g'|format(i.qty) }}</td><td class="r">{{ i.unit_price|money }}</td><td class="r">{{ i.line_total|money }}</td></tr>{% endfor %}
+  <table class="items"><tr><th>Description</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th></tr>
+    {% for i in shown %}<tr><td><span class="d">{{ i.description or i.legacy_type }}</span></td><td class="r">{{ '%g'|format(i.qty) }}</td><td class="r">{{ i.unit_price|money }}</td><td class="r">{{ i.line_total|money }}</td></tr>{% endfor %}
+    {% if rest %}<tr><td colspan="3">+ {{ rest|length }} more item{{ '' if rest|length == 1 else 's' }} (see the order)</td><td class="r">{{ (rest|sum(attribute='line_total'))|money }}</td></tr>{% endif %}
     {% if order.discount %}<tr><td colspan="3">Discount</td><td class="r">-{{ order.discount|money }}</td></tr>{% endif %}
-    <tr class="total"><td colspan="3">Order total</td><td class="r">₱{{ order.total|money }}</td></tr>
+    <tr class="tot"><td colspan="3">Order total</td><td class="r">₱{{ order.total|money }}</td></tr>
     <tr><td colspan="3">Previously paid</td><td class="r">₱{{ prior_paid|money }}</td></tr>
-    <tr class="total"><td colspan="3">AMOUNT RECEIVED NOW</td><td class="r">₱{{ payment.amount|money }}</td></tr>
+    <tr class="tot"><td colspan="3">AMOUNT RECEIVED NOW</td><td class="r">₱{{ payment.amount|money }}</td></tr>
     <tr><td colspan="3">Balance remaining</td><td class="r">₱{{ balance_after|money }}</td></tr></table>
-  <div style="display:flex;justify-content:space-between;margin-top:46px;text-align:center">
-    <div style="width:44%;border-top:1px solid;padding-top:4px">Customer signature</div>
-    <div style="width:44%;border-top:1px solid;padding-top:4px">Authorized signature</div></div>
-  <p class="mute" style="text-align:center;font-size:12px;margin-top:18px">This is an acknowledgement of payment received. It is not an official BIR invoice.</p>
+  <div class="sig"><div>Customer signature</div><div>Authorized signature</div></div>
+  <p class="foot mute">This is an acknowledgement of payment received. It is not an official BIR invoice.</p>
 </div>
 {% endblock %}

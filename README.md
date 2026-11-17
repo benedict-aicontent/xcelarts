@@ -108,6 +108,28 @@ Leave the black `run.bat` window open while the shop is working. To start automa
 ## Phase 3.8 — Arrange online products
 - Online products now have the same drag-and-drop and ▲▼ arrows as the Products screen (categories and products, plus A–Z per category). The order is saved automatically and is the order shown in the online order form's product list.
 
+## Phase 3.9 — Online recipes, online bulk import, down payment per product, A6 receipt
+- **Online products use their own recipe.** Online products > New / Edit now uses the same form as walk-in products (price, minimum qty, notes, recipe). The recipe is taken out of stock when an online order goes to *In Production* (once per order). Photo, Rush ID and other online products can also join Cost per page (ink + electricity).
+- **Bulk import for online orders.** Online orders > Bulk import, with downloadable Excel and CSV templates (same rules as walk-in orders).
+- **Delete a product in Cost per page.** Use the Delete button on its row. The product stays; it just stops being charged ink and electricity and is not added back automatically. Add it again from the form below if needed.
+- **Down payment per product.** Walk-in product form has a *Needs down payment* checkbox (uses the % from the Admin page). Only the items that need it count toward the required down payment. Online products never need one. After upgrading, existing Print, Xerox and Rush ID products are set to *no down payment*; tick it on any other product that should keep it.
+- **Acknowledgement Receipt (AR)** is now A6 (105 x 148 mm) on one page, with your logo at the top-left from `static/logo.png` (square PNG; the PDF uses it too). Orders with more than 8 items show "+ N more items" with their subtotal.
+
+## Phase 3.10 — Export
+Export Excel / Export CSV buttons (admin only) on: Orders, Online orders, Inventory, Expenses, Customers, Online customers, Products, Online products, Suppliers, Machines and Stock out.
+- **Orders, Online orders, Inventory and Expenses** are exported with exactly the same columns as their upload templates, so a file can be edited and uploaded again. Orders and Online orders export every row that matches the filters on the page (not just the page you see). Expenses export the month shown; "Export all months" gives everything.
+- Only one payment fits the template: orders with several payments export the total received, the first payment's method and date. Cancelled payments are left out.
+- Inventory exports purchases only (not stock count corrections), so re-uploading it skips purchases that already exist.
+- The other lists export the columns you see, plus a few useful extras.
+
+## Phase 3.11 — Restructured products (Category / Product / Description)
+- A product is identified by Category + Product, so the same name can exist in two categories (e.g. Daily Planner A5 100s under Notebook and Notepad).
+- **Description is a default.** It is stored on the product (New / Edit forms) and filled in on the order form when the product is picked. You can edit it on each order; text you typed yourself is never overwritten. A blank Description on a bulk upload takes the product's default.
+- **Down payment:** Print, Xerox, Rush Id, Others (Services) and Consumable Sales start with "needs down payment" off. Online products never need one.
+- The built-in catalog now follows your restructured workbook and price list: 82 walk-in products (new **Magnetic Photo** category with the Ref Magnet products) and 46 online products (the 40 from the price list plus the 5 Customize products and Daily Planner A6 80s that orders use). Each product has a Category, a Product name and a **Description** that fills in on new order lines (you can edit it per line). Prices, minimum quantities and pricing types come from the price list. "Ref Magnet ATM Size" is one product at the 20+ price; its note says PHP 25 each for 50 pcs or more.
+- **Start over tool (`reset_data.bat`)** replaces orders, customers, stock and the old product lists with the new catalog. It keeps users and passwords, settings, machines and maintenance logs, suppliers, printer Cost-per-page settings and expenses you typed yourself. A backup is saved first. Stop the app before running it.
+- After that, upload four files in this order (Admin > Bulk import): 1 Inventory, 2 Expenses, 3 Walk-in orders, 4 Online orders. Each order line already carries its new Category and Product.
+
 ## Not built yet (next phases)
 BIR invoice format, price calculator, audit-log viewer, Windows installer.
 

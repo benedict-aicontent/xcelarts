@@ -1,0 +1,2 @@
+{# Export buttons for a list page; they keep the filters in use. Admin only. #}
+{% macro export_btns(kind) %}{% if user.role == 'admin' %}<a class="btn sec" href="{{ export_url(kind, 'xlsx') }}">Export Excel</a><a class="btn sec" href="{{ export_url(kind, 'csv') }}">Export CSV</a>{% endif %}{% endmacro %}

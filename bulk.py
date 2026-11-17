@@ -22,9 +22,9 @@ ORDER_COLUMNS = [
     ("Channel", "Walk-in, Facebook, Shopee, Lazada, TikTok or Other. Blank = Walk-in.", "Facebook"),
     ("External Ref", "Optional. Shopee/Lazada order number or invoice number.", "2507037ANM1DDB"),
     ("Status", "Quotation, Confirmed, In Production, Ready, Released or Cancelled. Blank = Released.", "Released"),
-    ("Category", "Used when Product is blank: the product group for reports (Print, Xerox, Mug...). Created if new.", "Mug"),
-    ("Product", "Exact product name from your Products page (any capitalisation). Blank = use Category.", "Sublimation Mug"),
-    ("Description", "Required if Product is blank.", "Wedding giveaway"),
+    ("Category", "The product's category (Print, Xerox, Notebook...). With Product it must match that product's category. Product blank = a one-off item in this category (created if new).", "Customize"),
+    ("Product", "Exact product name from your Products page (any capitalisation). Blank = use Category.", "Customize Mug"),
+    ("Description", "What was sold. Blank = the product's default description. Required if Product is blank.", "Wedding giveaway"),
     ("Qty", "Item line: quantity above 0. Leave blank on rows that only list a material used.", "20"),
     ("Unit Price", "Item line: price for one unit, 0 or more.", "150"),
     ("Extra Cost", "Optional. Your cost for this item line that is NOT a tracked material (labour, outside work). Blank = 0.", "0"),
@@ -40,9 +40,40 @@ ORDER_COLUMNS = [
     ("Purchase ID", "Optional. Take the material from this specific purchase (its Purchase ID from the Inventory file), so the cost is that purchase's price. Blank = oldest stock first.", "P1003"),
 ]
 ORDER_EXAMPLES = [
-    ["10001", "10001", "2026-11-03", "Maria Santos", "09171234567", "Facebook", "", "Released", "Mug", "", "Wedding giveaway", "20", "150", "", "100", "", "2900", "gcash", "2026-11-03", "Yes", "", "M0003", "20", "P1003"],
+    ["10001", "10001", "2026-11-03", "Maria Santos", "09171234567", "Facebook", "", "Released", "Customize", "Customize Mug", "Wedding giveaway", "20", "150", "", "100", "", "2900", "gcash", "2026-11-03", "Yes", "", "M0003", "20", "P1003"],
     ["10001", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "M0010", "20", ""],
     ["E-10001", "E-10001", "2026-11-04", "", "", "Shopee", "2507037ANM1DDB", "Released", "Notebook", "", "Notebook 3D Paw Patrol", "1", "184", "54", "", "", "184", "unspecified", "", "", "", "", "", ""],
+]
+
+ONLINE_COLUMNS = [
+    ("Order Ref", "Required. Your own unique label, e.g. E-10001. All rows with the same Order Ref belong to ONE online order. A ref already imported is skipped.", "E-10001"),
+    ("Order Date", "Required on the first row of each order. YYYY-MM-DD.", "2026-11-04"),
+    ("Customer Name", "Blank = the shared \"Online\" customer (fill the real name later). A name that does not exist yet is created.", "juan_dc"),
+    ("Phone", "Optional. Saved when the customer is created.", ""),
+    ("Platform", "Shopee, Lazada, TikTok, Facebook or Other. Blank = Other.", "Shopee"),
+    ("Platform Order ID", "Optional. The platform's own order number.", "2507037ANM1DDB"),
+    ("Invoice No", "Optional. Your invoice number for this order.", ""),
+    ("Status", "Confirmed, In Production, Ready, Released or Cancelled. Blank = Released.", "Released"),
+    ("Category", "The online product's category (Notebook, Slip, Bundle...). Needed when the same product name exists in two categories; if filled it must match the product.", "Customize"),
+    ("Product", "Exact name from the Online products page (any capitalisation). Blank = use Description.", "Customize Cake Toppers"),
+    ("Description", "What was sold. Blank = the product's default description. Required if Product is blank.", "Paw Patrol"),
+    ("Qty", "Item line: quantity above 0. Leave blank on rows that only list a material used.", "1"),
+    ("Unit Price", "Item line: price for one unit, 0 or more.", "184"),
+    ("Extra Cost", "Optional. Your cost for this item line that is NOT a tracked material. Blank = 0.", "54"),
+    ("Discount", "Optional. Whole-order discount, first row of the order only.", ""),
+    ("Payment Amount", "Optional. Amount received, first row of the order only. Blank = nothing recorded yet.", "184"),
+    ("Payment Method", "platform, gcash, maya, bank, cash or unspecified. Blank = platform.", "platform"),
+    ("Payment Date", "Optional. YYYY-MM-DD. Blank = Order Date.", ""),
+    ("Tithe Set Aside", "Optional. Yes if this order's tithe was already set aside (history). Blank = No.", ""),
+    ("Notes", "Optional, first row of the order only.", ""),
+    ("Material ID", "Optional. A material this order used (M0042...). Put it on its own row, or on the item row. The material must already exist.", "M0042"),
+    ("Material Qty", "Quantity of that material used, in its own unit.", "1"),
+    ("Purchase ID", "Optional. Take the material from this specific purchase (its Purchase ID from the Inventory file). Blank = oldest stock first.", ""),
+]
+ONLINE_EXAMPLES = [
+    ["E-10001", "2026-11-04", "juan_dc", "", "Shopee", "2507037ANM1DDB", "", "Released", "Customize", "Customize Cake Toppers", "Paw Patrol", "1", "184", "54", "", "184", "platform", "", "", "", "", "", ""],
+    ["E-10001", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "M0010", "1", ""],
+    ["E-10002", "2026-11-05", "", "", "Lazada", "", "", "Confirmed", "", "", "Custom print job", "2", "75", "", "", "", "", "", "", "", "", "", ""],
 ]
 
 INV_COLUMNS = [
@@ -78,7 +109,7 @@ EXP_EXAMPLES = [
     ["P1004", "2024-11-04", "Shipping", "Shipping Fee", "40", "Quaff Phil. (Shopee)"],
 ]
 
-SPECS = {"orders": (ORDER_COLUMNS, ORDER_EXAMPLES), "inventory": (INV_COLUMNS, INV_EXAMPLES), "expenses": (EXP_COLUMNS, EXP_EXAMPLES)}
+SPECS = {"orders": (ORDER_COLUMNS, ORDER_EXAMPLES), "online_orders": (ONLINE_COLUMNS, ONLINE_EXAMPLES), "inventory": (INV_COLUMNS, INV_EXAMPLES), "expenses": (EXP_COLUMNS, EXP_EXAMPLES)}
 
 
 def template_csv(kind):
@@ -154,7 +185,7 @@ def read_table(file_storage, kind):
         return None, "The file is empty."
     head = [str(h).strip() for h in grid[0]]
     lower = {h.lower(): j for j, h in enumerate(head) if h}
-    need = {"orders": ["Order Ref"], "inventory": [], "expenses": ["Date", "Category", "Amount"]}[kind]
+    need = {"orders": ["Order Ref"], "online_orders": ["Order Ref"], "inventory": [], "expenses": ["Date", "Category", "Amount"]}[kind]
     missing = [c for c in need if c.lower() not in lower]
     if missing:
         return None, "Missing column(s): %s. Download the template and keep its header row exactly." % ", ".join(missing)
@@ -192,6 +223,26 @@ def _date(s):
 
 
 # ------------------------------------------------------------------ orders
+def _nm(v):
+    """Compare names ignoring capitalisation and stray/double spaces."""
+    return " ".join(str(v or "").split()).lower()
+
+
+def _find_product(by_name, by_pair, pname, cat, kind_label):
+    """Resolve a Product (+ optional Category) to a product id. Returns (id, error)."""
+    if cat:
+        pid = by_pair.get((_nm(cat), _nm(pname)))
+        if pid is None:
+            return None, "Product %r was not found in category %r on the %s page." % (pname, cat, kind_label)
+        return pid, None
+    ids = by_name.get(_nm(pname), [])
+    if not ids:
+        return None, "Product %r was not found on the %s page." % (pname, kind_label)
+    if len(ids) > 1:
+        return None, "Product %r exists in more than one category; fill the Category column too." % pname
+    return ids[0], None
+
+
 def _generic_product(conn, category, cache):
     if category not in cache:
         cid = db.get_category(conn, category)
@@ -203,8 +254,11 @@ def _generic_product(conn, category, cache):
 def import_orders(conn, rows, user_id):
     errors, created, skipped, usage_lines = [], 0, 0, 0
     products, generic = {}, {}
-    for p in conn.execute("SELECT id, name FROM products"):
-        products.setdefault(p["name"].lower(), []).append(p["id"])
+    pairs, pdesc = {}, {}
+    for p in conn.execute("SELECT p.id, p.name, p.description, c.name cat FROM products p JOIN categories c ON c.id=p.category_id"):
+        products.setdefault(_nm(p["name"]), []).append(p["id"])
+        pairs[(_nm(p["cat"]), _nm(p["name"]))] = p["id"]
+        pdesc[p["id"]] = p["description"] or ""
     groups = {}
     for n, r in rows:
         ref = r.get("Order Ref", "")
@@ -275,18 +329,16 @@ def import_orders(conn, rows, user_id):
                 else:
                     pname, desc, cat, pid = r.get("Product", ""), r.get("Description", ""), r.get("Category", ""), None
                     if pname:
-                        ids = products.get(pname.lower(), [])
-                        if len(ids) != 1:
-                            bad(n, "Product %r was not found on the Products page." % pname if not ids else
-                                "Product %r exists more than once; leave Product blank and use Category." % pname)
+                        pid, err = _find_product(products, pairs, pname, cat, "Products")
+                        if err:
+                            bad(n, err)
                             continue
-                        pid = ids[0]
                     elif cat:
                         pid = _generic_product(conn, cat, generic)
                     if not pname and not desc:
                         bad(n, "Enter a Product or a Description.")
                         continue
-                    items.append((pid, desc or pname, qty, price, cost))
+                    items.append((pid, desc or pdesc.get(pid) or pname, qty, price, cost))
             if r.get("Material ID"):
                 try:
                     mq = _num(r.get("Material Qty"))
@@ -300,10 +352,13 @@ def import_orders(conn, rows, user_id):
                 if not m:
                     bad(n, err or "Material %r not found." % r["Material ID"])
                     continue
+                if conn.execute("SELECT 1 FROM cpp_items WHERE material_id=?", (m["id"],)).fetchone():
+                    bad(n, "Material ID %s is a Cost per page item (added automatically), not stock." % r["Material ID"])
+                    continue
                 batch = None
                 if r.get("Purchase ID"):
-                    batch = conn.execute("SELECT id, material_id, unit_cost FROM stock_batches WHERE legacy_code=?",
-                                         (r["Purchase ID"],)).fetchone()
+                    batch = conn.execute("SELECT id, material_id, unit_cost FROM stock_batches WHERE legacy_code=? OR code=?",
+                                         (r["Purchase ID"], r["Purchase ID"])).fetchone()
                     if not batch:
                         bad(n, "Purchase ID %r was not found (import the Inventory file first)." % r["Purchase ID"])
                         continue
@@ -368,6 +423,161 @@ def import_orders(conn, rows, user_id):
     return {"created": created, "skipped": skipped, "material_lines": usage_lines, "errors": sorted(errors)}
 
 
+def import_online_orders(conn, rows, user_id):
+    """Same rules as import_orders, for the online tables. Nothing is auto-deducted (these are finished/history orders)."""
+    errors, created, skipped, usage_lines = [], 0, 0, 0
+    products = {}
+    pairs, pdesc = {}, {}
+    for p in conn.execute("SELECT id, name, category, description FROM online_products"):
+        products.setdefault(_nm(p["name"]), []).append(p["id"])
+        pairs[(_nm(p["category"]), _nm(p["name"]))] = p["id"]
+        pdesc[p["id"]] = p["description"] or ""
+    groups = {}
+    for n, r in rows:
+        ref = r.get("Order Ref", "")
+        if not ref:
+            errors.append((n, "Order Ref is empty."))
+            continue
+        groups.setdefault(ref, []).append((n, r))
+    existing = {r["legacy_id"] for r in conn.execute("SELECT legacy_id FROM online_orders WHERE legacy_id LIKE 'BULK-%'")}
+    customers = {}
+    methods = list(db.ONLINE_INPUT_METHODS) + ["unspecified"]
+    for ref, lines in groups.items():
+        if "BULK-" + ref in existing:
+            skipped += 1
+            continue
+        n0, first = lines[0]
+        line_errs = []
+
+        def bad(n, msg):
+            line_errs.append((n, "%s: %s" % (ref, msg)))
+        try:
+            odate, pdate = _date(first.get("Order Date")), _date(first.get("Payment Date"))
+            discount, pay = _num(first.get("Discount")) or 0, _num(first.get("Payment Amount")) or 0
+        except ValueError as e:
+            bad(n0, str(e))
+            odate = pdate = None
+            discount = pay = 0
+        if not odate and not line_errs:
+            bad(n0, "Order Date is required on the first row of the order.")
+        status = first.get("Status") or "Released"
+        match = [x for x in db.ONLINE_STATUSES if x.lower() == status.lower()]
+        if not match:
+            bad(n0, "Status %r is not one of %s." % (status, ", ".join(db.ONLINE_STATUSES)))
+        else:
+            status = match[0]
+        platform = first.get("Platform") or "Other"
+        pm = [x for x in db.ONLINE_PLATFORMS if x.lower() == platform.lower()]
+        if not pm:
+            bad(n0, "Platform %r is not one of %s." % (platform, ", ".join(db.ONLINE_PLATFORMS)))
+        else:
+            platform = pm[0]
+        method = (first.get("Payment Method") or "platform").lower()
+        if method not in methods:
+            bad(n0, "Payment Method %r must be one of %s." % (method, ", ".join(methods)))
+        tithe = (first.get("Tithe Set Aside") or "no").lower() in ("yes", "y", "1", "true")
+        items, usage = [], []
+        for n, r in lines:
+            has_item = any(r.get(c) for c in ("Qty", "Unit Price", "Product", "Description", "Category"))
+            if has_item:
+                try:
+                    qty, price, cost = _num(r.get("Qty")), _num(r.get("Unit Price")), _num(r.get("Extra Cost")) or 0
+                except ValueError as e:
+                    bad(n, str(e))
+                    continue
+                if qty is None or qty <= 0:
+                    bad(n, "Qty must be above 0 on an item row.")
+                elif price is None or price < 0:
+                    bad(n, "Unit Price is required (0 or more) on an item row.")
+                else:
+                    pname, desc, pid = r.get("Product", ""), r.get("Description", ""), None
+                    if pname:
+                        pid, err = _find_product(products, pairs, pname, r.get("Category", ""), "Online products")
+                        if err:
+                            bad(n, err)
+                            continue
+                    if not pname and not desc:
+                        bad(n, "Enter a Product or a Description.")
+                        continue
+                    items.append((pid, desc or pdesc.get(pid) or pname, qty, price, cost))
+            if r.get("Material ID"):
+                try:
+                    mq = _num(r.get("Material Qty"))
+                except ValueError as e:
+                    bad(n, str(e))
+                    continue
+                if mq is None or mq <= 0:
+                    bad(n, "Material Qty must be above 0 when a Material ID is given.")
+                    continue
+                m, err = db.find_material(conn, r["Material ID"], active_only=False)
+                if not m:
+                    bad(n, err or "Material %r not found." % r["Material ID"])
+                    continue
+                if conn.execute("SELECT 1 FROM cpp_items WHERE material_id=?", (m["id"],)).fetchone():
+                    bad(n, "Material ID %s is a Cost per page item (added automatically), not stock." % r["Material ID"])
+                    continue
+                batch = None
+                if r.get("Purchase ID"):
+                    batch = conn.execute("SELECT id, material_id, unit_cost FROM stock_batches WHERE legacy_code=? OR code=?",
+                                         (r["Purchase ID"], r["Purchase ID"])).fetchone()
+                    if not batch:
+                        bad(n, "Purchase ID %r was not found (import the Inventory file first)." % r["Purchase ID"])
+                        continue
+                    if batch["material_id"] != m["id"]:
+                        bad(n, "Purchase ID %s belongs to a different material than %s." % (r["Purchase ID"], r["Material ID"]))
+                        continue
+                usage.append((m["id"], mq, batch))
+            if not has_item and not r.get("Material ID"):
+                bad(n, "Row has neither an item (Qty, Unit Price...) nor a Material ID.")
+        sub = round(sum(round(i[2] * i[3], 2) for i in items), 2)
+        if not items:
+            bad(n0, "The order has no item row.")
+        if items and discount > sub:
+            bad(n0, "Discount is more than the order subtotal.")
+        if pay < 0 or (items and pay > sub - discount + 0.004):
+            bad(n0, "Payment Amount is more than the order total (%.2f)." % (sub - discount))
+        if pay > 0 and status == "Cancelled":
+            bad(n0, "A cancelled order cannot have a payment.")
+        errors += line_errs
+        if line_errs:
+            continue
+        cname = first.get("Customer Name", "")
+        if not cname or cname.lower() == "online":
+            cid = db.online_placeholder(conn)
+        else:
+            key = cname.lower()
+            if key not in customers:
+                row = conn.execute("SELECT id FROM online_customers WHERE name=? COLLATE NOCASE AND is_placeholder=0", (cname,)).fetchone()
+                customers[key] = row["id"] if row else conn.execute(
+                    "INSERT INTO online_customers(name,platform,phone) VALUES(?,?,?)", (cname, platform, first.get("Phone") or None)).lastrowid
+            cid = customers[key]
+        oid = conn.execute(
+            "INSERT INTO online_orders(legacy_id,customer_id,platform,platform_order_id,invoice_no,status,order_date,discount,notes,"
+            "staff_id,tithe_set_aside,materials_deducted) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)",
+            ("BULK-" + ref, cid, platform, first.get("Platform Order ID") or None, first.get("Invoice No") or None, status, odate,
+             discount, first.get("Notes") or None, user_id, 1 if tithe else 0)).lastrowid
+        for pid, desc, qty, price, cost in items:
+            conn.execute("INSERT INTO online_order_items(order_id,product_id,description,qty,unit_price,line_total,cost) VALUES(?,?,?,?,?,?,?)",
+                         (oid, pid, desc, qty, price, round(qty * price, 2), cost))
+        for mid, mq, batch in usage:
+            if batch is None:
+                inventory.consume(conn, mid, mq, None, user_id, when=odate + " 00:00:00", online_order_id=oid)
+            else:
+                amount = round(mq * batch["unit_cost"], 2)
+                conn.execute("INSERT INTO stock_moves(material_id,batch_id,online_order_id,kind,qty,unit_cost,amount,moved_at,auto,user_id) "
+                             "VALUES(?,?,?,'used',?,?,?,?,0,?)", (mid, batch["id"], oid, mq, batch["unit_cost"], amount, odate + " 00:00:00", user_id))
+                conn.execute("UPDATE stock_batches SET qty_left=qty_left-? WHERE id=?", (mq, batch["id"]))
+            usage_lines += 1
+        db.recalc_online(conn, oid)
+        conn.execute("UPDATE online_orders SET cost_pending=1 WHERE id=? AND cost<=0 AND total>0 AND status<>'Cancelled'", (oid,))
+        if pay > 0:
+            conn.execute("INSERT INTO online_payments(order_id,method,amount,received_by,paid_at) VALUES(?,?,?,?,?)",
+                         (oid, method, round(pay, 2), user_id, (pdate or odate) + " 12:00:00"))
+            db.recalc_online(conn, oid)
+        created += 1
+    return {"created": created, "skipped": skipped, "material_lines": usage_lines, "errors": sorted(errors)}
+
+
 # ------------------------------------------------------------------ inventory
 _CODE = __import__("re").compile(r"^M\d+$")
 
@@ -409,11 +619,14 @@ def import_inventory(conn, rows, user_id):
         if track not in ("yes", "no", "y", "n", "1", "0", "true", "false"):
             errors.append((n, "Track Stock must be Yes or No."))
             continue
-        if pid and (pid in seen_purchase or conn.execute("SELECT 1 FROM stock_batches WHERE legacy_code=?", (pid,)).fetchone()):
+        if pid and (pid in seen_purchase or conn.execute("SELECT 1 FROM stock_batches WHERE legacy_code=? OR code=?", (pid, pid)).fetchone()):
             skipped += 1  # this purchase was already imported
             continue
         if code:
             row = conn.execute("SELECT id FROM materials WHERE code=?", (code,)).fetchone()
+            if row and conn.execute("SELECT 1 FROM cpp_items WHERE material_id=?", (row["id"],)).fetchone():
+                errors.append((n, "Material ID %s is already used by a Cost per page item. Use a different Material ID for this stock." % code))
+                continue
             if row:
                 mid = row["id"]
             elif name:

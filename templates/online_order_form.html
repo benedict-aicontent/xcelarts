@@ -53,7 +53,9 @@ function addRow(v){ v=v||{}; const tr=document.createElement('tr');
   const f=n=>tr.querySelector(n);
   f('.p').value=v.p||''; f('[name=item_desc]').value=v.d||''; f('.q').value=v.q!==undefined?v.q:''; f('.u').value=v.u!==undefined?v.u:''; f('.c').value=v.c||0;
   f('.p').addEventListener('change',()=>{ const p=CATALOG.find(x=>String(x.id)===f('.p').value);
-    if(p){ f('.u').value=p.price||''; if(!f('.q').value) f('.q').value=1; f('[name=item_desc]').placeholder=p.name; } calc(); });
+    if(p){ f('.u').value=p.price||''; if(!f('.q').value) f('.q').value=1; const dsc=f('[name=item_desc]'); dsc.placeholder=p.name;
+      if(!dsc.value||dsc.dataset.auto==='1'){ dsc.value=p.descr||''; dsc.dataset.auto=p.descr?'1':''; } } calc(); });   // default description, still editable
+  f('[name=item_desc]').addEventListener('input',e=>{ e.target.dataset.auto=''; });
   f('.rm').addEventListener('click',()=>{ tr.remove(); calc(); });
   tr.querySelectorAll('input').forEach(i=>i.addEventListener('input',calc)); calc(); }
 function calc(){ let s=0; tbl.querySelectorAll('tr').forEach((tr,i)=>{ if(!i) return;

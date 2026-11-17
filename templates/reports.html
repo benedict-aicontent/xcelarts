@@ -1,15 +1,432 @@
 {% extends "base.html" %}{% block title %}Reports{% endblock %}
 {% block content %}
 <h1>Reports — {{ d.label }}</h1>
-<form method="get" class="card row noprint">
-  <div><label>Report type</label><select name="period" id="period" onchange="sw()"><option value="day" {{ 'selected' if period=='day' }}>Daily</option>
-    <option value="month" {{ 'selected' if period=='month' }}>Monthly</option><option value="year" {{ 'selected' if period=='year' }}>Yearly</option></select></div>
-  <div><label>Date / month / year</label><input name="value" id="val" value="{{ value }}" type="{{ {'day':'date','month':'month','year':'number'}[period] }}"></div>
-  <div style="flex:0"><button>Show</button></div>
-  <div style="flex:0"><a class="btn sec" href="{{ url_for('report_export', period=period, value=value) }}">Excel</a></div>
-  <div style="flex:0"><a class="btn sec" href="{{ url_for('report_export', period=period, value=value, fmt='csv') }}">CSV (shop orders)</a></div>
-  <div style="flex:0"><a class="btn sec" href="{{ url_for('report_export', period=period, value=value, fmt='csv_online') }}">CSV (online orders)</a></div>
-</form>
+<style>
+  .report-toolbar {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.4fr) auto;
+    gap: 14px;
+    align-items: end;
+  }
+  .report-toolbar .field {
+    min-width: 0;
+  }
+  .report-toolbar label,
+  .report-exports .export-heading {
+    display: block;
+    margin-bottom: 7px;
+    font-size: .85rem;
+    font-weight: 600;
+  }
+  .report-toolbar select,
+  .report-toolbar input {
+    width: 100%;
+    min-height: 42px;
+    box-sizing: border-box;
+  }
+  .report-toolbar button {
+    min-height: 42px;
+    min-width: 120px;
+    white-space: nowrap;
+  }
+  .report-exports {
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .report-exports .export-heading {
+    margin: 0;
+    color: var(--muted, #777);
+  }
+  .report-export-links {
+    display: flex;
+    gap: 9px;
+    flex-wrap: wrap;
+  }
+  .report-export-links .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 14px;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  @media (max-width: 640px) {
+    .report-toolbar {
+      grid-template-columns: 1fr;
+    }
+    .report-toolbar button {
+      width: 100%;
+    }
+    .report-exports {
+      align-items: stretch;
+      flex-direction: column;
+    }
+    .report-export-links {
+      display: grid;
+      grid-template-columns: 1fr;
+    }
+    .report-export-links .btn {
+      width: 100%;
+      box-sizing: border-box;
+    }
+  }
+
+  /* Reports dashboard refresh — visual styling only */
+  .report-page,
+  body {
+    --report-ink: #172b4d;
+    --report-muted: #718096;
+    --report-line: #e1e8f0;
+    --report-soft: #f3f6fa;
+    --report-teal: #0e7490;
+  }
+
+  body:has(.report-toolbar) {
+    background: #f3f6fa;
+  }
+
+  h1 {
+    color: var(--report-ink, #172b4d);
+    font-size: clamp(1.65rem, 2.4vw, 2.15rem);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    margin: 0 0 18px;
+  }
+
+  h2 {
+    color: var(--report-ink, #172b4d);
+    font-size: 1.08rem;
+    font-weight: 750;
+    letter-spacing: -0.015em;
+    margin: 0 0 16px;
+  }
+
+  .card {
+    background: #fff;
+    border: 1px solid var(--report-line, #e1e8f0);
+    border-radius: 15px;
+    box-shadow: 0 3px 12px rgba(23, 43, 77, .035);
+    padding: 19px 21px;
+  }
+
+  /* Filter and export panel */
+  .card.noprint {
+    padding: 20px 22px;
+    margin-bottom: 20px;
+    border-color: #dce5ef;
+    box-shadow: 0 5px 18px rgba(23, 43, 77, .045);
+  }
+
+  .report-toolbar {
+    grid-template-columns: minmax(180px, .9fr) minmax(220px, 1.25fr) auto;
+    gap: 16px;
+  }
+
+  .report-toolbar label,
+  .report-exports .export-heading {
+    color: #64748b;
+    font-size: .76rem;
+    font-weight: 750;
+    letter-spacing: .045em;
+    text-transform: uppercase;
+  }
+
+  .report-toolbar select,
+  .report-toolbar input {
+    min-height: 44px;
+    padding: 0 13px;
+    color: #26364b;
+    background: #f8fafc;
+    border: 1px solid #dce4ee;
+    border-radius: 9px;
+    font: inherit;
+    outline: none;
+    transition: border-color .18s ease, box-shadow .18s ease;
+  }
+
+  .report-toolbar select:focus,
+  .report-toolbar input:focus {
+    border-color: #0e7490;
+    box-shadow: 0 0 0 3px rgba(14, 116, 144, .12);
+  }
+
+  .report-toolbar button {
+    min-height: 44px;
+    min-width: 138px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 9px;
+    background: #0e7490;
+    color: #fff;
+    font-weight: 750;
+    box-shadow: 0 3px 8px rgba(14, 116, 144, .18);
+    transition: transform .18s ease, background .18s ease;
+  }
+
+  .report-toolbar button:hover {
+    background: #0b627a;
+    transform: translateY(-1px);
+  }
+
+  .report-exports {
+    border-top: 1px solid #edf1f5;
+    margin-top: 18px;
+    padding-top: 15px;
+  }
+
+  .report-exports .export-heading {
+    margin: 0;
+  }
+
+  .report-export-links { gap: 8px; }
+
+  .report-export-links .btn {
+    min-height: 37px;
+    padding: 0 13px;
+    border: 1px solid #dce4ee;
+    border-radius: 8px;
+    background: #fff;
+    color: #334155;
+    font-size: .82rem;
+    font-weight: 700;
+    transition: background .18s ease, border-color .18s ease;
+  }
+
+  .report-export-links .btn:hover {
+    background: #f1f7fa;
+    border-color: #a9cbd5;
+  }
+
+  /* KPI cards */
+  .grid.g4 {
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+
+  .grid.g4 .card.stat {
+    position: relative;
+    min-width: 0;
+    min-height: 104px;
+    padding: 18px 19px 16px 22px;
+    overflow: hidden;
+    border-radius: 13px;
+  }
+
+  .grid.g4 .card.stat::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 4px;
+    background: #0e7490;
+  }
+
+  .grid.g4 .card.stat:nth-child(4n + 2)::before { background: #2563eb; }
+  .grid.g4 .card.stat:nth-child(4n + 3)::before { background: #d97706; }
+  .grid.g4 .card.stat:nth-child(4n + 4)::before { background: #0f766e; }
+
+  .stat .n,
+  .mini-kpis .n {
+    color: var(--report-ink, #172b4d);
+    font-size: clamp(1.25rem, 1.7vw, 1.65rem);
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -.035em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stat .l,
+  .mini-kpis .l {
+    color: var(--report-muted, #718096);
+    font-size: .78rem;
+    line-height: 1.45;
+    margin-top: 7px;
+  }
+
+  /* Stock-out / inventory panel */
+  .card:has(.mini-kpis) {
+    margin-top: 16px;
+    margin-bottom: 18px;
+  }
+
+  .mini-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 17px;
+    padding: 3px 0 8px;
+  }
+
+  .mini-kpis .n { font-size: 1.28rem; }
+  .mini-kpis .l { font-size: .74rem; }
+
+  .mute {
+    color: #8290a3;
+    font-size: .82rem;
+    line-height: 1.55;
+  }
+
+  /* Online performance panel */
+  .online-card {
+    margin-top: 18px;
+    border-top: 4px solid #0e7490;
+    padding-top: 19px;
+  }
+
+  .online-card .grid.g2 {
+    gap: 22px;
+    align-items: start;
+  }
+
+  .online-card .grid.g2 > div {
+    min-width: 0;
+  }
+
+  .online-card .mute:first-child {
+    display: block;
+    margin-bottom: 9px;
+    color: #64748b;
+    font-weight: 700;
+  }
+
+  /* Data tables */
+  .scroll {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    color: #334155;
+    font-size: .83rem;
+  }
+
+  th {
+    padding: 10px 9px;
+    background: #f6f8fb;
+    color: #64748b;
+    font-size: .7rem;
+    font-weight: 800;
+    letter-spacing: .045em;
+    text-transform: uppercase;
+    border-top: 1px solid #e8eef5;
+    border-bottom: 1px solid #e1e8f0;
+    white-space: nowrap;
+  }
+
+  th:first-child { border-radius: 7px 0 0 7px; }
+  th:last-child { border-radius: 0 7px 7px 0; }
+
+  td {
+    padding: 10px 9px;
+    border-bottom: 1px solid #edf1f5;
+    vertical-align: middle;
+  }
+
+  tbody tr:last-child td,
+  table tr:last-child td { border-bottom: 0; }
+
+  table tr:hover td {
+    background: #fafcfe;
+  }
+
+  .r { font-variant-numeric: tabular-nums; }
+  .neg { color: #dc2626 !important; }
+
+  /* Breakdown cards */
+  .grid.g2 {
+    gap: 16px;
+    margin-top: 17px;
+    align-items: stretch;
+  }
+
+  .grid.g2 > .card {
+    min-width: 0;
+    padding: 19px 20px;
+  }
+
+  .grid.g2 > .card h2 { margin-bottom: 14px; }
+
+  @media (min-width: 900px) {
+    .grid.g2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 760px) {
+    .card { padding: 16px; }
+    .card.noprint { padding: 17px; }
+    .report-toolbar {
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .report-toolbar .field:last-child { grid-column: 1 / -1; }
+    .report-toolbar button { width: 100%; }
+    .report-exports { align-items: flex-start; }
+    .report-export-links { width: 100%; }
+    .report-export-links .btn { flex: 1 1 auto; }
+    .grid.g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid.g4 .card.stat { min-height: 98px; padding: 15px 13px 13px 17px; }
+    .stat .n { font-size: 1.25rem; }
+    .online-card .grid.g2 { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 480px) {
+    h1 { font-size: 1.55rem; }
+    .report-toolbar { grid-template-columns: 1fr; }
+    .report-toolbar .field:last-child { grid-column: auto; }
+    .report-exports { flex-direction: column; }
+    .report-export-links { display: grid; grid-template-columns: 1fr; }
+    .grid.g4 { grid-template-columns: 1fr 1fr; gap: 9px; }
+    .grid.g4 .card.stat { min-height: 91px; }
+    .stat .n { font-size: 1.08rem; }
+    .stat .l { font-size: .7rem; }
+    .mini-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  @media print {
+    body:has(.report-toolbar) { background: #fff; }
+    .card { box-shadow: none; break-inside: avoid; }
+    .card.noprint { display: none !important; }
+  }
+
+</style>
+
+<div class="card noprint">
+  <form method="get" class="report-toolbar">
+    <div class="field">
+      <label for="period">Report type</label>
+      <select name="period" id="period" onchange="sw()">
+        <option value="day" {{ 'selected' if period=='day' }}>Daily</option>
+        <option value="month" {{ 'selected' if period=='month' }}>Monthly</option>
+        <option value="year" {{ 'selected' if period=='year' }}>Yearly</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="val">Date / month / year</label>
+      <input name="value" id="val" value="{{ value }}" type="{{ {'day':'date','month':'month','year':'number'}[period] }}">
+    </div>
+    <div class="field">
+      <button type="submit">Show Report</button>
+    </div>
+  </form>
+
+  <div class="report-exports">
+    <div class="export-heading">Export report</div>
+    <div class="report-export-links">
+      <a class="btn sec" href="{{ url_for('report_export', period=period, value=value) }}">Excel</a>
+      <a class="btn sec" href="{{ url_for('report_export', period=period, value=value, fmt='csv') }}">CSV (shop orders)</a>
+      <a class="btn sec" href="{{ url_for('report_export', period=period, value=value, fmt='csv_online') }}">CSV (online orders)</a>
+    </div>
+  </div>
+</div>
 <script>function sw(){const p=document.getElementById('period').value,v=document.getElementById('val'),n=new Date(),
  pad=x=>String(x).padStart(2,'0');v.type={day:'date',month:'month',year:'number'}[p];
  v.value=p==='day'?n.getFullYear()+'-'+pad(n.getMonth()+1)+'-'+pad(n.getDate()):p==='month'?n.getFullYear()+'-'+pad(n.getMonth()+1):n.getFullYear();}</script>

@@ -243,6 +243,32 @@ def deduct_for_order(conn, order_id, user_id=None):
     return used, short
 
 
+def deduct_for_online_order(conn, oid, user_id=None):
+    """Same as deduct_for_order for an online order: recipe x quantity of each online product, once per order.
+    An order that already has materials added by hand is left alone (no double counting).
+    Returns (lines_used, shortages, skipped_because_hand_added)."""
+    o = conn.execute("SELECT materials_deducted FROM online_orders WHERE id=?", (oid,)).fetchone()
+    if not o or o["materials_deducted"]:
+        return [], [], False
+    conn.execute("UPDATE online_orders SET materials_deducted=1 WHERE id=?", (oid,))
+    if conn.execute("SELECT 1 FROM stock_moves WHERE online_order_id=? AND kind='used' AND auto=0 LIMIT 1", (oid,)).fetchone():
+        return [], [], True
+    import cpp
+    cpp.sync(conn)
+    used, short = [], []
+    rows = conn.execute(
+        "SELECT pm.material_id, m.name, m.unit, SUM(oi.qty*pm.qty_per_unit) need FROM online_order_items oi "
+        "JOIN online_product_materials pm ON pm.product_id=oi.product_id JOIN materials m ON m.id=pm.material_id "
+        "WHERE oi.order_id=? GROUP BY pm.material_id", (oid,)).fetchall()
+    for r in rows:
+        cost, over = consume(conn, r["material_id"], r["need"], None, user_id, auto=1, note="auto: recipe", online_order_id=oid)
+        used.append("%g %s %s" % (_q(r["need"]), r["unit"], r["name"]))
+        if over:
+            short.append(r["name"])
+    db.recalc_online(conn, oid)
+    return used, short, False
+
+
 # ------------------------------------------------------------------ queries
 def overview(conn, view="instock", q=""):
     """Materials with stock, latest cost and a low-stock flag. view: instock | low | negative | all."""

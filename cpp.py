@@ -103,7 +103,7 @@ def _guess(conn, p, machines):
     cov = "photo" if "photo" in name else "text" if "text" in name else "graphics"
     lasers = [m for m in machines if PRINTER_KINDS[m["kind"]] == "laser"]
     inkjets = [m for m in machines if PRINTER_KINDS[m["kind"]] == "inkjet"]
-    pick = (lasers if (p["cat"] == "Xerox" and mode == "bw") else inkjets) or lasers or inkjets
+    pick = (lasers if (p["cat"].lower() == "xerox" and mode == "bw") else inkjets) or lasers or inkjets
     return (pick[0]["id"] if pick else None), mode, cov
 
 
@@ -118,9 +118,16 @@ def sync(conn):
             conn.execute("INSERT OR IGNORE INTO cpp_supplies(machine_id,kind) VALUES(?,?)", (m["id"], k))
     for p in conn.execute("SELECT p.id, p.name, c.name cat FROM products p JOIN categories c ON c.id=p.category_id "
                           "WHERE p.active=1 AND p.pricing_type='per_page' AND c.name IN (%s) AND p.id NOT IN "
-                          "(SELECT product_id FROM cpp_products)" % ",".join("?" * len(AUTO_CATEGORIES)), AUTO_CATEGORIES).fetchall():
+                          "(SELECT product_id FROM cpp_products) AND p.id NOT IN (SELECT product_id FROM cpp_skip WHERE kind='w')"
+                          % ",".join("?" * len(AUTO_CATEGORIES)), AUTO_CATEGORIES).fetchall():
         mid, mode, cov = _guess(conn, p, machines)
         conn.execute("INSERT INTO cpp_products(product_id,enabled,machine_id,mode,coverage) VALUES(?,1,?,?,?)", (p["id"], mid, mode, cov))
+    for p in conn.execute("SELECT id, name, category cat FROM online_products WHERE active=1 AND pricing_type='per_page' AND "
+                          "lower(category) IN (%s) AND id NOT IN (SELECT product_id FROM cpp_online_products) AND id NOT IN "
+                          "(SELECT product_id FROM cpp_skip WHERE kind='o')" % ",".join("?" * len(AUTO_CATEGORIES)),
+                          [c.lower() for c in AUTO_CATEGORIES]).fetchall():
+        mid, mode, cov = _guess(conn, p, machines)
+        conn.execute("INSERT INTO cpp_online_products(product_id,enabled,machine_id,mode,coverage) VALUES(?,1,?,?,?)", (p["id"], mid, mode, cov))
     apply(conn)
 
 
@@ -164,28 +171,30 @@ def apply(conn):
         for part, rate in rates.items():
             items[(m["id"], part)] = _item(conn, m, part)
             _set_rate(conn, items[(m["id"], part)], rate)
-    # managed recipe lines: remove, then add again for enabled products
-    conn.execute("DELETE FROM product_materials WHERE (product_id, material_id) IN (SELECT product_id, material_id FROM cpp_recipe)")
-    conn.execute("DELETE FROM cpp_recipe")
-    for cp in conn.execute("SELECT cp.*, p.active FROM cpp_products cp JOIN products p ON p.id=cp.product_id WHERE cp.enabled=1 AND p.active=1"):
-        m = machines.get(cp["machine_id"])
-        if not m or m["kind"] not in PRINTER_KINDS:
-            continue
-        laser, ppu = PRINTER_KINDS[m["kind"]] == "laser", cp["pages_per_unit"] or 1
-        want = []
-        if laser:
-            want += [("toner", ppu), ("drum", ppu)]
-        elif cp["mode"] == "color":
-            want.append(("ink_color", ppu * st["cov"].get(cp["coverage"], 1)))
-        else:
-            want.append(("ink_bw", ppu))
-        want.append(("elec", ppu))
-        for part, qty in want:
-            mat = items.get((m["id"], part))
-            if mat and qty > 0 and not conn.execute("SELECT 1 FROM product_materials WHERE product_id=? AND material_id=?",
-                                                    (cp["product_id"], mat)).fetchone():
-                conn.execute("INSERT INTO product_materials(product_id,material_id,qty_per_unit) VALUES(?,?,?)", (cp["product_id"], mat, qty))
-                conn.execute("INSERT INTO cpp_recipe(product_id,material_id) VALUES(?,?)", (cp["product_id"], mat))
+    # managed recipe lines: remove, then add again for enabled products (walk-in products, then online products)
+    for prod, cpt, pm, rec in (("products", "cpp_products", "product_materials", "cpp_recipe"),
+                               ("online_products", "cpp_online_products", "online_product_materials", "cpp_online_recipe")):
+        conn.execute("DELETE FROM %s WHERE (product_id, material_id) IN (SELECT product_id, material_id FROM %s)" % (pm, rec))
+        conn.execute("DELETE FROM " + rec)
+        for cp in conn.execute("SELECT cp.*, p.active FROM %s cp JOIN %s p ON p.id=cp.product_id WHERE cp.enabled=1 AND p.active=1" % (cpt, prod)):
+            m = machines.get(cp["machine_id"])
+            if not m or m["kind"] not in PRINTER_KINDS:
+                continue
+            laser, ppu = PRINTER_KINDS[m["kind"]] == "laser", cp["pages_per_unit"] or 1
+            want = []
+            if laser:
+                want += [("toner", ppu), ("drum", ppu)]
+            elif cp["mode"] == "color":
+                want.append(("ink_color", ppu * st["cov"].get(cp["coverage"], 1)))
+            else:
+                want.append(("ink_bw", ppu))
+            want.append(("elec", ppu))
+            for part, qty in want:
+                mat = items.get((m["id"], part))
+                if mat and qty > 0 and not conn.execute("SELECT 1 FROM %s WHERE product_id=? AND material_id=?" % pm,
+                                                        (cp["product_id"], mat)).fetchone():
+                    conn.execute("INSERT INTO %s(product_id,material_id,qty_per_unit) VALUES(?,?,?)" % pm, (cp["product_id"], mat, qty))
+                    conn.execute("INSERT INTO %s(product_id,material_id) VALUES(?,?)" % rec, (cp["product_id"], mat))
 
 
 def seed_machines(conn):

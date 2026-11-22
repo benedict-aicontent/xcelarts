@@ -1,19 +1,20 @@
 {% extends "base.html" %}{% block title %}Machines{% endblock %}
-{% block content %}
+{% block content %}<div class="sk">
 {% from "_export.html" import export_btns with context %}
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
 {% set admin = user.role == 'admin' %}
-<h1>Machines</h1>
-<p class="actions">{% if admin %}<a class="btn" href="{{ url_for('machine_new') }}">+ Add machine</a>{% endif %}{{ export_btns("machines") }}</p>
+{% call head('Machines', 'Printers, presses and equipment, with maintenance reminders.') %}<div class="pg-actions noprint">
+  {% if admin %}<a class="obtn primary" href="{{ url_for('machine_new') }}">{{ ic('plus') }}Add machine</a>{% endif %}{{ export_menu("machines") }}</div>{% endcall %}
 {% if due %}<div class="flash warn"><strong>Needs attention:</strong>
   {% for r in due %}<div><a href="{{ url_for('machine_detail', mid=r.machine_id) }}">{{ r.machine }}</a> — {{ r.task }}:
   {{ 'overdue' if r.state == 'overdue' else 'due soon' }}{% if r.days_left is not none %} ({{ r.days_left }} days){% endif %}{% if r.pages_left is not none %} ({{ r.pages_left }} pages){% endif %}</div>{% endfor %}</div>{% endif %}
 <div class="card scroll"><table>
-<tr><th>ID</th><th>Machine</th><th>Type</th><th>Status</th><th class="r">Page counter</th><th>Last entry</th><th>Reminders</th></tr>
+<thead><tr><th>ID</th><th>Machine</th><th>Type</th><th>Status</th><th class="r">Page counter</th><th>Last entry</th><th>Reminders</th></tr></thead><tbody>
 {% for m in rows %}<tr class="{{ 'mute' if m.status == 'Retired' }}"><td class="mute nowrap">{{ m.code }}</td>
-  <td><a href="{{ url_for('machine_detail', mid=m.id) }}">{{ m.name }}</a>{% if m.model and m.model != m.name %} <span class="mute">{{ m.model }}</span>{% endif %}</td>
-  <td>{{ m.kind }}</td><td><span class="pill {{ 's-Cancelled' if m.status in ('Under repair',) else 's-In\ Production' if m.status == 'Needs attention' }}">{{ m.status }}</span></td>
+  <td><a class="nm" href="{{ url_for('machine_detail', mid=m.id) }}">{{ m.name }}</a>{% if m.model and m.model != m.name %} <span class="mute">{{ m.model }}</span>{% endif %}</td>
+  <td>{{ m.kind }}</td><td><span class="badge-st {{ 'bad' if m.status == 'Under repair' else 'warn' if m.status == 'Needs attention' else 'off' if m.status == 'Retired' }}">{{ m.status }}</span></td>
   <td class="r">{{ '{:,.0f}'.format(m.counter) if m.counter else '—' }}</td>
   <td class="nowrap">{% if m.last %}{{ m.last.logged_at }} <span class="mute">{{ m.last.kind }}</span>{% else %}<span class="mute">none yet</span>{% endif %}</td>
-  <td>{% if m.due %}<span class="neg">{{ m.due|length }} due</span>{% else %}<span class="mute">—</span>{% endif %}</td></tr>
-{% else %}<tr><td colspan="7" class="mute">No machines yet.{% if admin %} Add your printers, presses and plotter, or import your Excel file in Admin.{% endif %}</td></tr>{% endfor %}</table></div>
-{% endblock %}
+  <td>{% if m.due %}<span class="badge-st bad">{{ m.due|length }} due</span>{% else %}<span class="mute">—</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="mute">No machines yet.{% if admin %} Add your printers, presses and plotter, or import your Excel file in Admin.{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+</div>{{ menu_js() }}{% endblock %}

@@ -58,6 +58,21 @@ def register(app, get_db, admin_required, fnum, money):
             where.append("o.cost_pending=1 AND o.status<>'Cancelled'")
         elif f["show"] == "unpaid":
             where.append("o.total-o.amount_paid>0.009 AND o.status<>'Cancelled'")
+        if f.get("valid"):
+            where.append("o.status<>'Cancelled'")
+        if f.get("product") not in (None, ""):
+            if f["product"] == "0":
+                where.append("EXISTS(SELECT 1 FROM online_order_items i WHERE i.order_id=o.id AND i.product_id IS NULL)")
+            elif f["product"].isdigit():
+                where.append("EXISTS(SELECT 1 FROM online_order_items i WHERE i.order_id=o.id AND i.product_id=?)")
+                args.append(int(f["product"]))
+        if f.get("category"):
+            if f["category"] == "Uncategorized":
+                where.append("EXISTS(SELECT 1 FROM online_order_items i WHERE i.order_id=o.id AND i.product_id IS NULL)")
+            else:
+                where.append("EXISTS(SELECT 1 FROM online_order_items i JOIN online_products p ON p.id=i.product_id "
+                             "WHERE i.order_id=o.id AND p.category=?)")
+                args.append(f["category"])
         return where, args
 
     app.online_filter = online_filter
@@ -65,7 +80,7 @@ def register(app, get_db, admin_required, fnum, money):
     @app.route("/online/orders")
     def online_orders():
         conn = get_db()
-        f = {k: request.args.get(k, "").strip() for k in ("q", "status", "platform", "frm", "to", "show")}
+        f = {k: request.args.get(k, "").strip() for k in ("q", "status", "platform", "frm", "to", "show", "product", "category", "valid")}
         if f["show"] == "cost" and not is_admin():
             f["show"] = ""
         where, args = online_filter(f)
@@ -79,7 +94,13 @@ def register(app, get_db, admin_required, fnum, money):
         counts = conn.execute(
             "SELECT SUM(cu.is_placeholder=1) need_customer, SUM(o.cost_pending=1 AND o.status<>'Cancelled') need_cost "
             "FROM online_orders o JOIN online_customers cu ON cu.id=o.customer_id").fetchone()
-        return render_template("online_orders.html", rows=rows, f=f, page=page, total=total, size=LIST_SIZE,
+        st = conn.execute(
+            "SELECT COALESCE(SUM(o.status<>'Cancelled'),0) sold_n, COALESCE(SUM(CASE WHEN o.status<>'Cancelled' THEN o.total END),0) sales, "
+            "COALESCE(SUM(o.status='Released'),0) rel_n, COALESCE(SUM(CASE WHEN o.status='Released' THEN o.total END),0) rel_amt, "
+            "COALESCE(SUM(o.status<>'Cancelled' AND o.total-o.amount_paid>0.009),0) unpaid_n, "
+            "COALESCE(SUM(CASE WHEN o.status<>'Cancelled' AND o.total-o.amount_paid>0.009 THEN o.total-o.amount_paid END),0) unpaid_amt, "
+            "COALESCE(SUM(o.cost_pending=1 AND o.status<>'Cancelled'),0) cost_n" + base, args).fetchone()
+        return render_template("online_orders.html", rows=rows, f=f, page=page, total=total, size=LIST_SIZE, st=st,
                                need_customer=counts["need_customer"] or 0, need_cost=counts["need_cost"] or 0)
 
     # ------------------------------------------------------------ order form

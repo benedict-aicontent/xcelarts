@@ -1,24 +1,33 @@
 {% extends "base.html" %}{% block title %}Inventory{% endblock %}
 {% block content %}
-{% from "_export.html" import export_btns with context %}
 {% set admin = user.role == 'admin' %}
-<h1>Inventory</h1>
-<p class="actions">
-  {% for v, label in [('instock', 'In stock'), ('low', 'Low stock'), ('negative', 'Negative'), ('all', 'All')] %}
-  <a class="btn {{ '' if view == v else 'sec' }}" href="{{ url_for('inventory_page', view=v, q=q) }}">{{ label }} ({{ counts[v] }})</a>{% endfor %}
-  <span style="flex:1"></span><a class="btn sec" href="{{ url_for('stock_out_page') }}">Stock out</a><a class="btn sec" href="{{ url_for('stock_count') }}">Stock count</a>
-  {% if admin %}<a class="btn" href="{{ url_for('material_new') }}">+ New material</a>
-  <a class="btn sec" href="{{ url_for('bulk_import', kind='inventory') }}">Bulk import</a><a class="btn sec" href="{{ url_for('suppliers_page') }}">Suppliers</a>{% endif %}{{ export_btns("inventory") }}
-</p>
-<form method="get" class="card actions"><input type="hidden" name="view" value="{{ view }}">
-  <input name="q" value="{{ q }}" placeholder="Search by name or ID (e.g. M0042)" style="flex:1"><button class="sec">Search</button>
-  {% if admin %}<span class="mute">Value of stock shown: ₱{{ total_value|money }}</span>{% endif %}</form>
+<div class="sk">
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
+{% call head('Inventory', 'Materials on hand, reorder levels and stock value') %}<div class="pg-actions noprint">
+    <a class="obtn" href="{{ url_for('stock_count') }}">{{ ic('check') }}Stock Count</a>
+    <a class="obtn" href="{{ url_for('stock_out_page') }}">{{ ic('layers') }}Stock Out</a>
+    {% if admin %}<a class="obtn" href="{{ url_for('suppliers_page') }}">{{ ic('file') }}Suppliers</a>
+    {% if admin %}<a class="obtn" href="{{ url_for('bulk_import', kind='inventory') }}">{{ ic('file') }}Bulk Import</a>{% endif %}
+    {{ export_menu('inventory') }}
+    <a class="obtn primary" href="{{ url_for('material_new') }}">+ New Material</a>{% endif %}
+  </div>{% endcall %}
+<nav class="seg-tabs" aria-label="Inventory filter">
+  {% for v, label in [('instock', 'In Stock'), ('low', 'Low Stock'), ('negative', 'Negative Stock'), ('all', 'All')] %}
+  <a class="{{ 'on' if view == v }}" href="{{ url_for('inventory_page', view=v, q=q) }}"{% if view == v %} aria-current="true"{% endif %}>{{ label }}<span class="ct">{{ counts[v] }}</span></a>{% endfor %}
+</nav>
+{% if admin %}<div class="sk-kpis"><div class="sk-kpi green"><div class="l">Total Stock Value</div><div class="n">₱{{ total_value|money }}</div></div>
+  <div class="sk-kpi"><div class="l">Items shown</div><div class="n">{{ rows|length }}</div></div>
+  <div class="sk-kpi amber"><div class="l">Low stock</div><div class="n">{{ counts['low'] }}</div></div>
+  <div class="sk-kpi red"><div class="l">Negative stock</div><div class="n">{{ counts['negative'] }}</div></div></div>{% endif %}
+<form method="get" class="card sk-tools"><input type="hidden" name="view" value="{{ view }}">
+  <label class="sk-search">{{ ic('search') }}<input id="inv-q" name="q" value="{{ q }}" placeholder="Search by name or ID (e.g. M0042)" autocomplete="off" aria-label="Search materials"></label>
+  <button class="obtn primary">Search</button>{% if q %}<a class="obtn" href="{{ url_for('inventory_page', view=view) }}">Clear</a>{% endif %}</form>
 {% if view == 'negative' %}<div class="flash warn">Negative means more was used than purchases recorded. Record the missing purchase, or do a stock count on the material page.</div>{% endif %}
 <div class="card scroll"><table>
 <tr><th>ID</th><th>Material</th><th class="r">On hand</th><th class="r">Reorder at</th>{% if admin %}<th class="r">Last cost / unit</th><th class="r">Value</th>{% endif %}<th>Last used</th><th>Last counted</th><th></th></tr>
 {% for m in rows %}<tr>
   <td class="mute nowrap">{{ m.code }}</td>
-  <td><a href="{{ url_for('material_detail', mid=m.id) }}">{{ m.name }}</a>{% if not m.track_stock %} <span class="mute">(overhead)</span>{% endif %}</td>
+  <td><a class="nm" href="{{ url_for('material_detail', mid=m.id) }}">{{ m.name }}</a>{% if not m.track_stock %} <span class="mute">(overhead)</span>{% endif %}</td>
   <td class="r {{ 'neg' if m.low or m.on_hand < 0 }}">{{ '%g'|format(m.on_hand) }} <span class="mute">{{ m.unit }}</span></td>
   <td class="r mute">{{ '%g'|format(m.reorder_level) if m.reorder_level else '—' }}</td>
   {% if admin %}<td class="r">{{ '%.4f'|format(m.last_cost) if m.last_cost else '—' }}</td><td class="r">{{ m.value|money }}</td>{% endif %}
@@ -27,4 +36,6 @@
   <td>{% if m.on_hand < 0 %}<span class="pill s-Cancelled">check count</span>{% elif m.low %}<span class="pill s-In\ Production">low</span>{% endif %}</td></tr>
 {% else %}<tr><td colspan="9" class="mute">Nothing here.</td></tr>{% endfor %}
 </table></div>
+</div>
+{{ menu_js() }}
 {% endblock %}

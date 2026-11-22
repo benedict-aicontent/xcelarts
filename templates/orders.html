@@ -1,25 +1,37 @@
 {% extends "base.html" %}{% block title %}Orders{% endblock %}
 {% block content %}
-{% from "_export.html" import export_btns with context %}
-<h1>Orders</h1>
-<form method="get" class="card filterbar">
-  <div class="f-search"><label>Search</label><input name="q" value="{{ f.q }}" placeholder="Order #, customer, item"></div>
-  <div class="f-sel"><label>Status</label><select name="status"><option value="">All</option>{% for s in STATUSES %}<option {{ 'selected' if f.status == s }}>{{ s }}</option>{% endfor %}</select></div>
-  <div class="f-sel"><label>Channel</label><select name="channel"><option value="">All</option>{% for s in CHANNELS %}<option {{ 'selected' if f.channel == s }}>{{ s }}</option>{% endfor %}</select></div>
-  <div class="f-date"><label>From</label><input type="date" name="frm" value="{{ f.frm }}"></div>
-  <div class="f-date"><label>To</label><input type="date" name="to" value="{{ f.to }}"></div>
-  <div class="f-chk"><label><input type="checkbox" name="unpaid" value="1" {{ 'checked' if f.unpaid }}> Unpaid</label></div>
-  {% if user.role == 'admin' %}<div class="f-chk"><label><input type="checkbox" name="costpending" value="1" {{ 'checked' if f.costpending }}> Needs cost</label></div>{% endif %}
-  <div class="f-btn"><button>Filter</button></div>
+{% from "_ord_ui.html" import oi, stat, exports, menu_js with context %}
+<div class="pg">
+<div class="pg-head"><h1>Orders</h1>
+  <div class="pg-actions"><a class="obtn primary" href="{{ url_for('order_form') }}">{{ oi('plus') }}New order</a>{% if user.role == 'admin' %}<a class="obtn" href="{{ url_for('bulk_import', kind='orders') }}">{{ oi('upload') }}Bulk import</a>{% endif %}{{ exports("orders") }}</div></div>
+<div class="ostats">
+  {{ stat('Total Orders', '{:,}'.format(st.sold_n|int), '₱' ~ st.sales|money ~ ' in sales', 'orders') }}
+  {{ stat('Released', '{:,}'.format(st.rel_n|int), '₱' ~ st.rel_amt|money, 'check', 'ok') }}
+  {{ stat('Unpaid', '{:,}'.format(st.unpaid_n|int), '₱' ~ st.unpaid_amt|money ~ ' balance', 'wallet', 'warn') }}
+  {% if user.role == 'admin' %}{{ stat('Needs Cost', '{:,}'.format(st.cost_n|int), 'orders still to be costed', 'tag', 'err') }}{% endif %}
+</div>
+<form method="get" class="ofilter">
+  {% for k in ['product','category','valid'] %}{% if f[k] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endif %}{% endfor %}
+  <div class="ff grow"><label for="f-q">Search</label><input id="f-q" name="q" value="{{ f.q }}" placeholder="Order #, customer, item"></div>
+  <div class="ff"><label for="f-status">Status</label><select id="f-status" name="status"><option value="">All</option>{% for s in STATUSES %}<option {{ 'selected' if f.status == s }}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="ff"><label for="f-ch">Channel</label><select id="f-ch" name="channel"><option value="">All</option>{% for s in CHANNELS %}<option {{ 'selected' if f.channel == s }}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="ff date"><label for="f-from">From</label><input id="f-from" type="date" name="frm" value="{{ f.frm }}"></div>
+  <div class="ff date"><label for="f-to">To</label><input id="f-to" type="date" name="to" value="{{ f.to }}"></div>
+  <label class="chk"><input type="checkbox" name="unpaid" value="1" {{ 'checked' if f.unpaid }}> Unpaid</label>
+  {% if user.role == 'admin' %}<label class="chk"><input type="checkbox" name="costpending" value="1" {{ 'checked' if f.costpending }}> Needs cost</label>{% endif %}
+  <button class="obtn primary fbtn">{{ oi('filter') }}Filter</button>
 </form>
-<p class="actions"><a class="btn" href="{{ url_for('order_form') }}">+ New order</a>{% if user.role == 'admin' %}<a class="btn sec" href="{{ url_for('bulk_import', kind='orders') }}">Bulk import</a>{% endif %}{{ export_btns("orders") }}<span class="mute">{{ total }} orders</span></p>
-<div class="card scroll"><table>
+{% if f.product or f.category %}<p class="ocount">Filtered from Sales by category: <strong>{{ f.category if f.category else ("lines without a product" if f.product == "0" else "one product") }}</strong> · <a href="{{ url_for('orders') }}">Clear</a></p>{% endif %}
+<p class="ocount">{{ total }} orders</p>
+<div class="otable scroll"><table class="otbl">
 <tr><th>Order</th><th>Date</th><th>Customer</th><th>Channel</th><th>Status</th><th>Staff</th><th class="r">Total</th><th class="r">Balance</th></tr>
-{% for o in rows %}<tr><td><a href="{{ url_for('order_detail', oid=o.id) }}">{{ o.order_no }}</a></td><td class="nowrap">{{ o.order_date }}</td>
+{% for o in rows %}<tr><td><a class="ono" href="{{ url_for('order_detail', oid=o.id) }}">{{ o.order_no }}</a></td><td class="nowrap">{{ o.order_date }}</td>
 <td>{{ o.customer }}</td><td>{{ o.channel }}</td><td><span class="pill s-{{ o.status }}">{{ o.status }}</span></td><td>{{ o.staff or '' }}</td>
 <td class="r">{{ o.total|money }}</td><td class="r {{ 'neg' if o.total - o.amount_paid > 0.009 and o.status not in ('Quotation','Cancelled') }}">{{ (o.total - o.amount_paid)|money }}</td></tr>
 {% else %}<tr><td colspan="8" class="mute">No orders match.</td></tr>{% endfor %}
 </table>
-<p class="actions">{% if page > 1 %}<a class="btn sec" href="{{ url_for('orders', page=page-1, q=f.q, status=f.status, channel=f.channel, frm=f.frm, to=f.to, unpaid=f.unpaid, costpending=f.costpending) }}">← Newer</a>{% endif %}
-{% if page * 100 < total %}<a class="btn sec" href="{{ url_for('orders', page=page+1, q=f.q, status=f.status, channel=f.channel, frm=f.frm, to=f.to, unpaid=f.unpaid, costpending=f.costpending) }}">Older →</a>{% endif %}</p></div>
+<p class="opager">{% if page > 1 %}<a class="obtn" href="{{ url_for('orders', page=page-1, q=f.q, status=f.status, channel=f.channel, frm=f.frm, to=f.to, unpaid=f.unpaid, costpending=f.costpending, product=f.product, category=f.category, valid=f.valid) }}">← Newer</a>{% endif %}
+{% if page * 100 < total %}<a class="obtn" href="{{ url_for('orders', page=page+1, q=f.q, status=f.status, channel=f.channel, frm=f.frm, to=f.to, unpaid=f.unpaid, costpending=f.costpending, product=f.product, category=f.category, valid=f.valid) }}">Older →</a>{% endif %}</p></div>
+</div>
+{{ menu_js() }}
 {% endblock %}

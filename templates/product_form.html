@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block title %}Product{% endblock %}
-{% block content %}
-<h1>{{ 'Edit' if p else 'New' }} {{ 'online ' if online }}product</h1>
+{% block content %}<div class="sk">
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
+{{ head(('Edit' if p else 'New') ~ ' ' ~ ('online ' if online else '') ~ 'product', 'Price, unit and the recipe used when production starts.') }}
 <form method="post" class="card" style="max-width:640px">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Category</label><input name="category" list="cats" required value="{{ p.category if p else '' }}" style="width:100%">
@@ -37,4 +38,4 @@ function addRow(){ const tr = document.createElement('tr');
 document.getElementById('addrec').onclick = addRow;
 rec.addEventListener('click', e => { const b = e.target.closest('.rm'); if (b) b.closest('tr').remove(); });
 </script>
-{% endblock %}
+</div>{% endblock %}

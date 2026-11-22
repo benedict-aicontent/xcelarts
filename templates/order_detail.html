@@ -1,85 +1,115 @@
 {% extends "base.html" %}{% block title %}Order {{ o.order_no }}{% endblock %}
+{% from "_ui.html" import ic, paystate %}
 {% block content %}
 {% set is_admin = user.role == 'admin' %}
-<h1>Order {{ o.order_no }} <span class="pill s-{{ o.status }}">{{ o.status }}</span></h1>
+{% set pct_paid = ((o.amount_paid / o.total * 100) if o.total > 0 else 0) %}{% set pct_paid = 100 if pct_paid > 100 else (0 if pct_paid < 0 else pct_paid) %}
+<div class="dash od">
 {% if request.args.get('receipt') %}<div class="flash ok">Payment saved. <a href="{{ url_for('receipt', pid=request.args.get('receipt')|int) }}" target="_blank">Open Acknowledgement Receipt</a> ·
   <a href="{{ url_for('receipt_pdf', pid=request.args.get('receipt')|int) }}" target="_blank">PDF</a></div>{% endif %}
-<div class="grid g2">
-<div class="card">
-  <p><strong><a href="{{ url_for('customer_detail', cid=o.customer_id) }}">{{ o.customer }}</a></strong> {{ o.phone or '' }}</p>
-  <p class="mute">{{ o.order_date }} · {{ o.channel }}{% if o.external_ref %} · ref {{ o.external_ref }}{% endif %} · by {{ o.staff or '—' }}
-    {% if o.due_date %}· due <strong>{{ o.due_date }}</strong>{% endif %}</p>
-  {% if o.notes %}<p>{{ o.notes }}</p>{% endif %}
-  <div class="actions noprint">
-    {% if next_status %}
-      <form method="post" action="{{ url_for('order_status', oid=o.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="to" value="{{ next_status }}"><button>Move to: {{ next_status }}</button></form>{% endif %}
-    {% if o.status in ('Quotation','Confirmed') and o.amount_paid == 0 %}
-      <form method="post" action="{{ url_for('order_status', oid=o.id) }}" onsubmit="return confirm('Cancel this order?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="to" value="Cancelled"><button class="sec">Cancel order</button></form>{% endif %}
-    {% if o.status not in ('Cancelled','Released') and (is_admin or o.status in ('Quotation','Confirmed')) %}
-      <a class="btn sec" href="{{ url_for('order_form', oid=o.id) }}">Edit</a>{% endif %}
+
+<div class="od-top">
+<section class="dcard od-head">
+  <div class="oh-title"><h1>Order {{ o.order_no }}</h1><span class="pill s-{{ o.status }}">{{ o.status }}</span></div>
+  <div class="oh-meta">
+    <span title="Customer">{{ ic('user') }}<a href="{{ url_for('customer_detail', cid=o.customer_id) }}"><strong>{{ o.customer }}</strong></a>{% if o.phone %} <span class="mute">· {{ o.phone }}</span>{% endif %}</span>
+    <span title="Order date">{{ ic('cal') }}{{ o.order_date }}</span>
+    <span title="Source">{{ ic('tag') }}{{ o.channel }}{% if o.external_ref %} <span class="mute">· ref {{ o.external_ref }}</span>{% endif %}</span>
+    <span title="Created by">{{ ic('users') }}{{ o.staff or '—' }}</span>
+    {% if o.due_date %}<span title="Due date" class="due">{{ ic('clock') }}Due <strong>{{ o.due_date }}</strong></span>{% endif %}
   </div>
-  {% if next_status == 'In Production' and need_dp == 0 %}<p class="mute">No down payment is needed for the products in this order.</p>{% endif %}
-  {% if next_status == 'In Production' and not dp_ok %}
-    <p class="neg">Needs {{ '%g'|format(pct) }}% down payment (₱{{ need_dp|money }}) before production.
-    {% if is_admin %}<details><summary>Admin override</summary>
-      <form method="post" action="{{ url_for('order_status', oid=o.id) }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if o.notes %}<p class="oh-notes">{{ o.notes }}</p>{% endif %}
+  {% if next_status == 'In Production' and need_dp == 0 %}<p class="dsub">No down payment is needed for the products in this order.</p>{% endif %}
+  {% if next_status == 'In Production' and not dp_ok %}<div class="dq" role="note">{{ ic('warn') }}<div>Needs <strong>{{ '%g'|format(pct) }}%</strong> down payment (₱{{ need_dp|money }}) before production.</div></div>
+    {% if is_admin %}<details class="od-more noprint"><summary>Admin override</summary>
+      <form method="post" action="{{ url_for('order_status', oid=o.id) }}" class="od-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="to" value="In Production"><input type="hidden" name="override" value="1">
-        <div><input name="override_reason" placeholder="Reason (required, logged)" required></div><div style="flex:0"><button class="danger">Start anyway</button></div></form></details>{% endif %}</p>
+        <input name="override_reason" placeholder="Reason (required, logged)" required aria-label="Override reason"><button class="obtn danger">Start anyway</button></form></details>{% endif %}
   {% endif %}
-  {% if is_admin %}<form method="post" action="{{ url_for('order_status', oid=o.id) }}" class="noprint row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div style="flex:0"><label>Admin: set status</label></div><div><select name="to">{% for s in STATUSES %}<option {{ 'selected' if s == o.status }}>{{ s }}</option>{% endfor %}</select></div>
-    <div style="flex:0"><button class="sec">Set</button></div></form>{% endif %}
+  <div class="oh-actions noprint">
+    {% if next_status %}<form method="post" action="{{ url_for('order_status', oid=o.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="to" value="{{ next_status }}"><button class="obtn primary">Move to {{ next_status }}{{ ic('arrow') }}</button></form>{% endif %}
+    {% if o.status not in ('Cancelled','Released') and (is_admin or o.status in ('Quotation','Confirmed')) %}<a class="obtn" href="{{ url_for('order_form', oid=o.id) }}">{{ ic('edit') }}Edit order</a>{% endif %}
+    {% set can_cancel = o.status in ('Quotation','Confirmed') and o.amount_paid == 0 %}
+    {% if can_cancel or is_admin %}<details class="od-menu"><summary class="obtn" aria-label="More actions" title="More actions">{{ ic('more') }}</summary>
+      <div class="od-pop" role="menu">
+        {% if can_cancel %}<form method="post" action="{{ url_for('order_status', oid=o.id) }}" onsubmit="return confirm('Cancel this order?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="to" value="Cancelled"><button class="lnk danger" role="menuitem">{{ ic('ban') }}Cancel order</button></form>{% endif %}
+        {% if is_admin %}<form method="post" action="{{ url_for('order_status', oid=o.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="adm-st">Admin: set status</label><div class="od-inline"><select id="adm-st" name="to">{% for s in STATUSES %}<option {{ 'selected' if s == o.status }}>{{ s }}</option>{% endfor %}</select><button class="obtn sm">Set</button></div></form>{% endif %}
+      </div></details>{% endif %}
+  </div>
+</section>
+
+<section class="dcard od-fin" aria-label="Financial summary">
+  <div class="of-main">
+    <div class="of-total"><div class="klab">Total</div><div class="big">₱{{ o.total|money }}</div>
+      <div class="ksub">Subtotal ₱{{ o.subtotal|money }}{% if o.discount %} · Discount −₱{{ o.discount|money }}{% endif %}</div></div>
+    <div class="of-tiles">
+      <div class="ft paid"><div class="klab">Paid</div><div class="fv">₱{{ o.amount_paid|money }}</div></div>
+      <div class="ft {{ 'owe' if balance > 0.009 else 'clear' }}"><div class="klab">Balance</div><div class="fv">₱{{ balance|money }}</div></div>
+    </div>
+  </div>
+  {% if is_admin %}<div class="of-sec">
+    <div title="Materials ₱{{ mat_cost|money }} + extra costs"><div class="klab">Total cost</div><div class="sv cost">₱{{ o.cost|money }}</div><div class="ksub">Materials ₱{{ mat_cost|money }}{% if o.cost_pending %} · <span class="pend">cost pending</span>{% endif %}</div></div>
+    <div><div class="klab">Profit</div><div class="sv {{ 'neg' if (o.total - o.cost) < 0 else 'pos' }}">₱{{ (o.total - o.cost)|money }}</div></div>
+    <div><div class="klab">Tithes</div><div class="sv">₱{{ tithe|money }}</div></div>
+  </div>{% endif %}
+</section>
 </div>
-<div class="card">
-  <table><tr><td>Subtotal</td><td class="r">₱{{ o.subtotal|money }}</td></tr>
-  {% if o.discount %}<tr><td>Discount</td><td class="r">-₱{{ o.discount|money }}</td></tr>{% endif %}
-  <tr class="total"><td>Total</td><td class="r">₱{{ o.total|money }}</td></tr>
-  <tr><td>Paid</td><td class="r pos">₱{{ o.amount_paid|money }}</td></tr>
-  <tr><td>Balance</td><td class="r {{ 'neg' if balance > 0.009 }}"><strong>₱{{ balance|money }}</strong></td></tr>
-  {% if is_admin %}<tr><td class="mute">Cost (materials ₱{{ mat_cost|money }} + extra)</td><td class="r mute">₱{{ o.cost|money }}{% if o.cost_pending %} (pending){% endif %}</td></tr>
-  <tr><td class="mute">Profit · tithes</td><td class="r mute">₱{{ (o.total - o.cost)|money }} · ₱{{ tithe|money }}</td></tr>{% endif %}</table>
-</div></div>
 
-<div class="card scroll"><h2>Items</h2>
-{% if is_admin %}<form method="post" action="{{ url_for('save_costs', oid=o.id) }}">
+<section class="dcard od-card">
+{% if is_admin %}<form method="post" action="{{ url_for('save_costs', oid=o.id) }}" onsubmit="var b=this.querySelector('.savebtn');b.disabled=true;b.lastChild.textContent='Saving…';">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
-<table><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th>{% if is_admin %}<th class="r" title="Cost other than stock materials: outsourcing, shipping, items bought for this order only">Extra cost</th>{% endif %}</tr>
-{% for i in items %}<tr><td>{{ i.description or i.legacy_type }}{% if i.category %} <span class="mute">· {{ i.category }}</span>{% endif %}</td>
-<td class="r">{{ '%g'|format(i.qty) }}</td><td class="r">{{ i.unit_price|money }}</td><td class="r">{{ i.line_total|money }}</td>
-{% if is_admin %}<td class="r"><input type="hidden" name="item_id" value="{{ i.id }}"><input name="cost" value="{{ i.cost }}" type="number" step="any" min="0" style="width:90px;text-align:right"></td>{% endif %}</tr>{% endfor %}</table>
-{% if is_admin %}<p><button class="sec">Save costs</button></p></form>{% endif %}</div>
+  <div class="ghead"><h2>{{ ic('layers') }}Order Items <span class="dsub">{{ items|length }} item{{ '' if items|length == 1 else 's' }}</span></h2>
+    {% if is_admin %}<button class="obtn sm savebtn noprint">{{ ic('save') }}Save costs</button>{% endif %}</div>
+  <div class="od-scroll"><table class="odt rt"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th>{% if is_admin %}<th class="r" title="Cost other than stock materials: outsourcing, shipping, items bought for this order only">Extra cost</th>{% endif %}</tr></thead><tbody>
+  {% for i in items %}<tr><td data-l="Item" class="iname">{{ i.description or i.legacy_type }}{% if i.category %} <span class="mute">· {{ i.category }}</span>{% endif %}</td>
+  <td data-l="Qty" class="r">{{ '%g'|format(i.qty) }}</td><td data-l="Price" class="r">{{ i.unit_price|money }}</td><td data-l="Amount" class="r strong">{{ i.line_total|money }}</td>
+  {% if is_admin %}<td data-l="Extra cost" class="r"><input type="hidden" name="item_id" value="{{ i.id }}"><input class="cin" name="cost" value="{{ i.cost }}" type="number" step="any" min="0" aria-label="Extra cost for {{ i.description or 'item' }}"></td>{% endif %}</tr>
+  {% else %}<tr class="none"><td colspan="5">No items on this order.</td></tr>{% endfor %}</tbody></table></div>
+{% if is_admin %}</form>{% endif %}
+</section>
 
-<div class="card scroll"><h2>Materials used</h2>
-<table><tr><th>Material</th><th class="r">Qty</th><th>Note</th>{% if is_admin %}<th class="r">Cost</th><th></th>{% endif %}</tr>
-{% for m in moves %}<tr><td><a href="{{ url_for('material_detail', mid=m.material_id) }}">{{ m.material }}</a> <span class="mute">{{ m.code }}</span>{% if m.auto %} <span class="pill">recipe</span>{% endif %}</td>
-<td class="r">{{ '%g'|format(m.qty) }} {{ m.unit }}</td><td>{{ m.note or '' }}</td>
-{% if is_admin %}<td class="r">{{ m.amount|money }}</td><td><form method="post" action="{{ url_for('delete_usage', mid=m.id) }}" onsubmit="return confirm('Remove this line and put the quantity back into stock?')" style="margin:0">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="sec mini" title="Remove">×</button></form></td>{% endif %}</tr>
-{% else %}<tr><td colspan="5" class="mute">None recorded. Products with a recipe are taken from stock automatically when production starts (Products → Edit); otherwise add materials below.</td></tr>{% endfor %}
-{% if is_admin and moves %}<tr class="total"><td colspan="3">Materials cost</td><td class="r">{{ mat_cost|money }}</td><td></td></tr>{% endif %}</table>
+<section class="dcard od-card">
+  <div class="ghead"><h2>{{ ic('box') }}Materials Used <span class="dsub">{{ moves|length }} line{{ '' if moves|length == 1 else 's' }}</span></h2></div>
+  <div class="od-scroll"><table class="odt rt"><thead><tr><th>Material</th><th class="r">Qty</th><th>Note</th>{% if is_admin %}<th class="r">Cost</th><th class="ctl"></th>{% endif %}</tr></thead><tbody>
+  {% for m in moves %}<tr><td data-l="Material" class="iname"><a href="{{ url_for('material_detail', mid=m.material_id) }}">{{ m.material }}</a> <span class="mute">{{ m.code }}</span> <span class="src {{ 'rec' if m.auto else 'man' }}">{{ 'Recipe' if m.auto else 'Manual' }}</span></td>
+  <td data-l="Qty" class="r"><span>{{ '%g'|format(m.qty) }} <span class="mute">{{ m.unit }}</span></span></td><td data-l="Note" class="mute">{{ m.note or '' }}</td>
+  {% if is_admin %}<td data-l="Cost" class="r strong">{{ m.amount|money }}</td><td class="ctl"><form method="post" action="{{ url_for('delete_usage', mid=m.id) }}" onsubmit="return confirm('Remove this line and put the quantity back into stock?')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ib danger" title="Remove" aria-label="Remove {{ m.material }}">{{ ic('trash') }}</button></form></td>{% endif %}</tr>
+  {% else %}<tr class="none"><td colspan="5">None recorded. Products with a recipe are taken from stock automatically when production starts (Products → Edit); otherwise add materials below.</td></tr>{% endfor %}</tbody>
+  {% if is_admin and moves %}<tfoot><tr><td colspan="3">Total materials cost</td><td class="r">₱{{ mat_cost|money }}</td><td></td></tr></tfoot>{% endif %}</table></div>
 {% if o.status != 'Cancelled' and (o.status != 'Released' or is_admin) %}
-<form method="post" action="{{ url_for('add_usage', oid=o.id) }}" class="row noprint" style="margin-top:12px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<div style="flex:2"><label>Material</label><input name="material" list="matlist" placeholder="Start typing…" required></div>
-<div><label>Quantity</label><input name="qty" type="number" step="any" min="0.0001" required></div>
-<div style="flex:2"><label>Note</label><input name="note" placeholder="optional"></div><div style="flex:0"><button class="sec">Add</button></div></form>
-<datalist id="matlist">{% for n in mats %}<option value="{{ n }}">{% endfor %}</datalist>{% endif %}</div>
+<details class="addm noprint"><summary class="obtn sm">{{ ic('plus') }}Add material</summary>
+<form method="post" action="{{ url_for('add_usage', oid=o.id) }}" class="od-add"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label class="w2">Material<input name="material" list="matlist" placeholder="Start typing…" required></label>
+<label>Quantity<input name="qty" type="number" step="any" min="0.0001" required></label>
+<label class="w2">Note<input name="note" placeholder="optional"></label><button class="obtn primary">{{ ic('plus') }}Add</button></form>
+<datalist id="matlist">{% for n in mats %}<option value="{{ n }}">{% endfor %}</datalist></details>{% endif %}
+</section>
 
-<div class="card scroll"><h2>Payments</h2>
-<table><tr><th>AR no.</th><th>Date</th><th>Method</th><th>Reference</th><th>Received by</th><th class="r">Amount</th><th></th></tr>
-{% for p in pays %}<tr class="{{ 'mute' if p.voided }}"><td>{{ p.ar_no or '—' }}{% if p.voided %} <span class="pill">VOID</span>{% endif %}</td><td class="nowrap">{{ p.paid_at[:16] }}</td>
-<td>{{ PAY_METHODS.get(p.method, p.method) }}</td><td>{{ p.reference_no or '' }}</td><td>{{ p.by_name or '' }}</td><td class="r">{{ p.amount|money }}</td>
-<td class="nowrap">{% if p.ar_no %}<a href="{{ url_for('receipt', pid=p.id) }}" target="_blank">Receipt</a> · <a href="{{ url_for('receipt_pdf', pid=p.id) }}" target="_blank">PDF</a>{% endif %}
-{% if is_admin and not p.voided %}<details><summary>Void</summary><form method="post" action="{{ url_for('void_payment', pid=p.id) }}" class="row">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div><input name="reason" placeholder="Reason" required></div><div style="flex:0"><button class="danger">Void</button></div></form></details>{% endif %}</td></tr>
-{% else %}<tr><td colspan="7" class="mute">No payments yet.</td></tr>{% endfor %}</table>
+<section class="dcard od-card">
+  <div class="ghead"><h2>{{ ic('wallet') }}Payments</h2></div>
+  <div class="pay-over">
+    <div><div class="klab">Amount paid</div><div class="sv pos">₱{{ o.amount_paid|money }}</div></div>
+    <div><div class="klab">Remaining balance</div><div class="sv {{ 'owe-t' if balance > 0.009 }}">₱{{ balance|money }}</div></div>
+    <div><div class="klab">Payment status</div><div>{{ paystate(o.total, o.amount_paid, balance) }}</div></div>
+    <div class="pp"><div class="klab">Collected {{ '%.0f'|format(pct_paid) }}%</div><div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ '%.0f'|format(pct_paid) }}" aria-label="Payment progress"><i style="width:{{ '%.1f'|format(pct_paid) }}%"></i></div></div>
+  </div>
+  <div class="od-scroll"><table class="odt rt"><thead><tr><th>AR no.</th><th>Date</th><th>Method</th><th>Reference</th><th>Received by</th><th class="r">Amount</th><th></th></tr></thead><tbody>
+  {% for p in pays %}<tr class="{{ 'void' if p.voided }}"><td data-l="AR no.">{{ p.ar_no or '—' }}{% if p.voided %} <span class="sbadge unpaid">VOID</span>{% endif %}</td><td data-l="Date" class="nw">{{ p.paid_at[:16] }}</td>
+  <td data-l="Method">{{ PAY_METHODS.get(p.method, p.method) }}</td><td data-l="Reference">{{ p.reference_no or '' }}</td><td data-l="Received by">{{ p.by_name or '' }}</td><td data-l="Amount" class="r strong">{{ p.amount|money }}</td>
+  <td class="nw act">{% if p.ar_no %}<a href="{{ url_for('receipt', pid=p.id) }}" target="_blank">Receipt</a> · <a href="{{ url_for('receipt_pdf', pid=p.id) }}" target="_blank">PDF</a>{% endif %}
+  {% if is_admin and not p.voided %}<details class="od-void"><summary>Void</summary><form method="post" action="{{ url_for('void_payment', pid=p.id) }}" class="od-inline" onsubmit="return confirm('Void this payment? The amount will be removed from the order.')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="reason" placeholder="Reason" required aria-label="Void reason"><button class="obtn sm danger">Void</button></form></details>{% endif %}</td></tr>
+  {% else %}<tr class="none"><td colspan="7">No payments yet.</td></tr>{% endfor %}</tbody></table></div>
 {% if o.status not in ('Quotation','Cancelled') and balance > 0.009 %}
-<form method="post" action="{{ url_for('add_payment', oid=o.id) }}" class="row noprint" style="margin-top:12px">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<div><label>Amount (₱) — balance {{ balance|money }}</label><input name="amount" type="number" step="any" min="0.01" max="{{ balance }}" value="{{ balance }}" required></div>
-<div><label>Method</label><select name="method">{% for m in INPUT_METHODS %}<option value="{{ m }}">{{ PAY_METHODS[m] }}</option>{% endfor %}</select></div>
-<div><label>Reference no.</label><input name="reference_no" placeholder="GCash / Maya / bank ref"></div>
-<div style="flex:0"><button>Record payment</button></div></form>{% endif %}
+<form method="post" action="{{ url_for('add_payment', oid=o.id) }}" class="od-pay noprint" onsubmit="var b=this.querySelector('.payb');b.disabled=true;b.lastChild.textContent='Recording…';">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="pay-h">Record new payment</div>
+<label>Amount (₱) <span class="mute">balance {{ balance|money }}</span><input name="amount" type="number" step="any" min="0.01" max="{{ balance }}" value="{{ balance }}" required></label>
+<label>Method<select name="method">{% for m in INPUT_METHODS %}<option value="{{ m }}">{{ PAY_METHODS[m] }}</option>{% endfor %}</select></label>
+<label>Reference no.<input name="reference_no" placeholder="GCash / Maya / bank ref"></label>
+<button class="obtn primary payb">{{ ic('check') }}Record payment</button></form>{% endif %}
+</section>
 </div>
 {% endblock %}

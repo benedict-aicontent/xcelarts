@@ -1,0 +1,125 @@
+{% extends "base.html" %}{% block title %}Appearance{% endblock %}
+{% from "_ui.html" import ic, head with context %}
+{% block content %}<div class="sk ap">
+{% call head('Appearance', 'Change the look of the whole app. Preview first, then save: it applies to every page and every user.') %}{% endcall %}
+<form method="post" id="apreset"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reset"></form>
+<div class="ap-grid">
+<form method="post" id="apform" class="ap-form" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="preset" id="ap-preset" value="{{ t.preset }}">
+
+  <section class="card ap-sec"><h2>Theme presets</h2><p class="ap-help">One click sets the colours, accent and sidebar. You can still fine-tune everything below.</p>
+    <div class="ap-presets" role="radiogroup" aria-label="Theme presets">
+      {% for k, p in PRESETS.items() %}<button type="button" class="ap-preset{{ ' on' if t.preset == k }}" data-preset="{{ k }}" role="radio" aria-checked="{{ 'true' if t.preset == k else 'false' }}">
+        <span class="sw"><i style="background:{{ p.light.bg }}"></i><i style="background:{{ p.light.card }}"></i><i style="background:{{ p.brand }}"></i><i style="background:{{ p.dark.bg }}"></i></span>
+        <b>{{ p.label }}</b><em>{{ p.note }}</em></button>{% endfor %}
+    </div>
+  </section>
+
+  <section class="card ap-sec"><h2>Mode and accent</h2>
+    <div class="ap-row">
+      <div class="ap-f"><label>Mode</label><div class="ap-seg" data-seg="mode">{% for m, lab in [('light','Light'),('dark','Dark'),('auto','Auto')] %}<label><input type="radio" name="mode" value="{{ m }}" {{ 'checked' if t.mode == m }}><span>{{ lab }}</span></label>{% endfor %}</div><small>Auto follows each computer’s own light/dark setting.</small></div>
+      <div class="ap-f"><label>Brand / accent colour</label><div class="ap-color"><input type="color" name="brand" id="ap-brand" value="{{ t.brand|lower }}"><input class="hex" data-for="ap-brand" value="{{ t.brand }}" maxlength="7" aria-label="Brand colour hex"></div><small>Buttons, active menu, selected tabs and highlights.</small></div>
+      <div class="ap-f"><label>Sidebar</label><div class="ap-seg" data-seg="sidebar">{% for m in SIDEBARS %}<label><input type="radio" name="sidebar" value="{{ m }}" {{ 'checked' if t.sidebar == m }}><span>{{ m|capitalize }}</span></label>{% endfor %}</div></div>
+    </div>
+  </section>
+
+  <section class="card ap-sec"><h2>Colours</h2><p class="ap-help">Light and dark each have their own colours, so both stay readable.</p>
+    <div class="ap-tabs" role="tablist"><button type="button" class="on" data-ctab="light" role="tab">Light colours</button><button type="button" data-ctab="dark" role="tab">Dark colours</button></div>
+    {% for mode in ['light','dark'] %}<div class="ap-colors" data-cpane="{{ mode }}" {{ 'hidden' if mode == 'dark' }}>
+      {% for k, lab in [('bg','Page background'),('card','Card background'),('ink','Primary text'),('mute','Secondary text'),('line','Borders')] %}
+      <div class="ap-f"><label for="c-{{ mode }}-{{ k }}">{{ lab }}</label><div class="ap-color"><input type="color" id="c-{{ mode }}-{{ k }}" name="{{ mode }}_{{ k }}" value="{{ t[mode][k]|lower }}" data-mode="{{ mode }}" data-key="{{ k }}"><input class="hex" data-for="c-{{ mode }}-{{ k }}" value="{{ t[mode][k] }}" maxlength="7" aria-label="{{ lab }} hex"></div></div>{% endfor %}
+    </div>{% endfor %}
+    <div class="ap-warn" id="ap-warn" role="status" hidden></div>
+    <p class="ap-help ap-fixed">Status colours (green, red, amber) and platform colours (Shopee, Lazada, Facebook) stay fixed so their meaning is never lost. Receipts and exports are not affected.</p>
+  </section>
+
+  <section class="card ap-sec"><h2>Typography, shape and spacing</h2>
+    <div class="ap-row">
+      <div class="ap-f"><label for="ap-font">Font</label><select name="font" id="ap-font">{% for k, f in FONTS.items() %}<option value="{{ k }}" {{ 'selected' if t.font == k }}>{{ f[0] }}</option>{% endfor %}</select><small id="ap-fontnote"></small></div>
+      <div class="ap-f"><label>Text size</label><div class="ap-seg">{% for m in SIZES %}<label><input type="radio" name="size" value="{{ m }}" {{ 'checked' if t.size == m }}><span>{{ m|capitalize }}</span></label>{% endfor %}</div></div>
+      <div class="ap-f"><label>Corners</label><div class="ap-seg">{% for m in RADII %}<label><input type="radio" name="radius" value="{{ m }}" {{ 'checked' if t.radius == m }}><span>{{ m|capitalize }}</span></label>{% endfor %}</div></div>
+      <div class="ap-f"><label>Density</label><div class="ap-seg">{% for m in ['comfortable','compact'] %}<label><input type="radio" name="density" value="{{ m }}" {{ 'checked' if t.density == m }}><span>{{ m|capitalize }}</span></label>{% endfor %}</div></div>
+    </div>
+  </section>
+
+  <div class="ap-actions"><button class="obtn primary" id="ap-save">Save appearance</button><a class="obtn" href="{{ url_for('appearance_page') }}">Cancel</a>
+    <button type="submit" class="obtn ap-reset" form="apreset" onclick="return confirm('Reset the whole app to the default look?')">Reset to default</button><span class="ap-dirty" id="ap-dirty" hidden>Unsaved changes</span></div>
+</form>
+
+<aside class="ap-pvwrap" aria-label="Live preview">
+  <div class="ap-pvhead"><h2>Live preview</h2><div class="ap-seg sm" id="ap-pvmode"><label><input type="radio" name="pvm" value="light" checked><span>Light</span></label><label><input type="radio" name="pvm" value="dark"><span>Dark</span></label></div></div>
+  <div class="apv sk" id="pv" data-sb="{{ t.sidebar }}">
+    <div class="pv-side"><div class="pv-logo"><span class="mk">X</span><b>XcelArts</b></div>
+      <div class="pv-nav"><span class="on">{{ ic('layers') }}Dashboard</span><span>{{ ic('file') }}Orders</span><span>{{ ic('check') }}Customers</span><span>{{ ic('layers') }}Reports</span></div></div>
+    <div class="pv-main">
+      <div class="pv-top"><div><h3>Sales overview</h3><p>November 2026</p></div><div class="pv-btns"><span class="obtn">Export</span><span class="obtn primary">New order</span></div></div>
+      <div class="pv-kpis"><div class="dcard"><span>Sales</span><b>₱122,148</b></div><div class="dcard"><span>Profit</span><b class="g">₱58,858</b></div><div class="dcard"><span>Overdue</span><b class="r">₱3,200</b></div></div>
+      <div class="dcard pv-tbl"><table><thead><tr><th>Order</th><th>Customer</th><th class="r">Total</th><th>Status</th></tr></thead>
+        <tbody><tr><td>XA-000643</td><td>Mavs</td><td class="r">10,900.00</td><td><span class="badge-st">Paid</span></td></tr>
+        <tr><td>XA-000644</td><td>Lina</td><td class="r">1,250.00</td><td><span class="badge-st off">Unpaid</span></td></tr></tbody></table></div>
+      <div class="pv-form"><input value="Search orders…" readonly aria-hidden="true" tabindex="-1"><span class="obtn">Secondary</span></div>
+    </div>
+  </div>
+  <p class="ap-help">The preview shows your unsaved choices. Nothing changes in the app until you press Save.</p>
+</aside>
+</div></div>
+<script>
+(function(){
+var PRESETS={{ PRESETS|tojson }},STACKS={{ FONT_STACKS|tojson }},RK={{ RADIUS_K|tojson }},NOTES={{ FONTS|tojson }};
+var f=document.getElementById('apform'),pv=document.getElementById('pv'),dirty=false,pvMode='{{ 'dark' if t.mode == 'dark' else 'light' }}';
+var KEYS=['bg','card','ink','mute','line'];
+function val(n){var e=f.elements[n];return e&&e.value}
+function pick(n){var e=f.querySelector('input[name="'+n+'"]:checked');return e&&e.value}
+function lin(c){c/=255;return c<=.03928?c/12.92:Math.pow((c+.055)/1.055,2.4)}
+function lum(h){var n=parseInt(h.slice(1),16);return .2126*lin(n>>16&255)+.7152*lin(n>>8&255)+.0722*lin(n&255)}
+function ratio(a,b){var x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
+function paint(){
+  var m=pvMode,g=function(k){return val(m+'_'+k)},b=val('brand');
+  pv.style.setProperty('--t-bg',g('bg'));pv.style.setProperty('--t-card',g('card'));pv.style.setProperty('--t-ink',g('ink'));
+  pv.style.setProperty('--t-mute',g('mute'));pv.style.setProperty('--t-line',g('line'));
+  pv.style.setProperty('--t-brand',m==='dark'?'color-mix(in srgb,'+b+' 86%,#fff)':b);
+  pv.style.setProperty('--t-ff',STACKS[val('font')]);pv.style.setProperty('--rk',RK[val('radius')]);
+  pv.setAttribute('data-sb',pick('sidebar'));
+  var n=NOTES[val('font')];document.getElementById('ap-fontnote').textContent=n?n[2]:'';
+  warn();
+}
+function warn(){
+  var out=[];['light','dark'].forEach(function(m){var g=function(k){return val(m+'_'+k)};
+    var l=m==='light'?'Light':'Dark';
+    if(ratio(g('ink'),g('card'))<4.5)out.push(l+': primary text on cards is hard to read.');
+    if(ratio(g('ink'),g('bg'))<4.5)out.push(l+': primary text on the page background is hard to read.');
+    if(ratio(g('mute'),g('card'))<3)out.push(l+': secondary text on cards is too faint.');
+    if(ratio(g('line'),g('card'))<1.08)out.push(l+': borders almost disappear against cards.')});
+  if(ratio('#ffffff',val('brand'))<3)out.push('The accent colour is too light for white button text.');
+  var w=document.getElementById('ap-warn');w.hidden=!out.length;w.innerHTML=out.length?'<b>Readability warning</b><ul><li>'+out.join('</li><li>')+'</li></ul>':''}
+function setDirty(){dirty=true;document.getElementById('ap-dirty').hidden=false}
+function syncHex(c){var h=f.querySelector('.hex[data-for="'+c.id+'"]');if(h)h.value=c.value.toUpperCase()}
+f.addEventListener('input',function(e){var t=e.target;
+  if(t.classList.contains('hex')){var v=t.value.trim();if(v[0]!=='#')v='#'+v;if(/^#[0-9a-fA-F]{6}$/.test(v)){var c=document.getElementById(t.dataset.for);c.value=v.toLowerCase();t.classList.remove('bad')}else{t.classList.add('bad');return}}
+  else if(t.type==='color')syncHex(t);
+  if(t.type==='color'||t.classList.contains('hex')){document.getElementById('ap-preset').value='custom';f.querySelectorAll('.ap-preset').forEach(function(p){p.classList.remove('on');p.setAttribute('aria-checked','false')})}
+  setDirty();paint()});
+f.addEventListener('change',function(e){if(e.target.name==='mode'){pvMode=e.target.value==='dark'?'dark':(e.target.value==='light'?'light':pvMode);syncPv()}setDirty();paint()});
+function syncPv(){document.querySelectorAll('input[name=pvm]').forEach(function(r){r.checked=r.value===pvMode})}
+document.getElementById('ap-pvmode').addEventListener('change',function(e){pvMode=e.target.value;paint()});
+// presets
+f.querySelectorAll('.ap-preset').forEach(function(btn){btn.addEventListener('click',function(){
+  var p=PRESETS[btn.dataset.preset];document.getElementById('ap-preset').value=btn.dataset.preset;
+  ['light','dark'].forEach(function(m){KEYS.forEach(function(k){var c=document.getElementById('c-'+m+'-'+k);c.value=p[m][k].toLowerCase();syncHex(c)})});
+  var b=document.getElementById('ap-brand');b.value=p.brand.toLowerCase();syncHex(b);
+  f.querySelector('input[name=sidebar][value='+p.sidebar+']').checked=true;f.querySelector('input[name=mode][value='+p.mode+']').checked=true;
+  pvMode=p.mode==='dark'?'dark':'light';syncPv();
+  f.querySelectorAll('.ap-preset').forEach(function(x){var on=x===btn;x.classList.toggle('on',on);x.setAttribute('aria-checked',on?'true':'false')});
+  setDirty();paint()})});
+// colour tabs
+f.querySelectorAll('[data-ctab]').forEach(function(t){t.addEventListener('click',function(){
+  f.querySelectorAll('[data-ctab]').forEach(function(x){x.classList.toggle('on',x===t)});
+  f.querySelectorAll('[data-cpane]').forEach(function(p){p.hidden=p.dataset.cpane!==t.dataset.ctab});
+  pvMode=t.dataset.ctab;syncPv();paint()})});
+window.addEventListener('beforeunload',function(e){if(dirty&&!f.dataset.saving){e.preventDefault();e.returnValue=''}});
+f.addEventListener('submit',function(){f.dataset.saving='1'});document.getElementById('apreset').addEventListener('submit',function(){f.dataset.saving='1'});
+syncPv();paint();
+})();
+</script>
+{% endblock %}

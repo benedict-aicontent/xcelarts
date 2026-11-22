@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block title %}{{ 'Edit order' if o else 'New order' }}{% endblock %}
-{% block content %}
-<h1>{{ 'Edit order ' ~ o.order_no if o else 'New order' }}</h1>
+{% block content %}<div class="sk">
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
+{{ head('Edit order ' ~ o.order_no if o else 'New order', 'Pick the customer, add items and confirm the price.') }}
 <form method="post" id="f">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <div class="card">
@@ -75,4 +76,4 @@ document.getElementById('disc').addEventListener('input',calc);
 document.getElementById('cust').addEventListener('change',e=>{ document.getElementById('newc').style.display=e.target.value==='new'?'block':'none'; });
 (EXISTING.length?EXISTING:[{}]).forEach(addRow);
 </script>
-{% endblock %}
+</div>{% endblock %}

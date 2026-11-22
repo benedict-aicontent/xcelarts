@@ -1,9 +1,10 @@
 {% extends "base.html" %}{% block title %}Machine{% endblock %}
-{% block content %}
-<h1>{{ 'Edit machine' if m else 'New machine' }}</h1>
-<form method="post" action="{{ url_for('machine_edit', mid=m.id) if m else url_for('machine_new') }}" class="card" style="max-width:640px">
+{% block content %}<div class="sk">
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
+{% call head('Edit machine' if m else 'New machine', 'Machine details and maintenance reminders.') %}<div class="pg-actions noprint"><a class="obtn" href="{{ url_for('machines_page') }}">← Machines</a></div>{% endcall %}
+<form method="post" action="{{ url_for('machine_edit', mid=m.id) if m else url_for('machine_new') }}" class="card formcard">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% include "_machine_fields.html" %}
-  <p><button>Save</button></p>
+  <div class="form-actions"><button>Save machine</button><a class="btn sec" href="{{ url_for('machines_page') }}">Cancel</a></div>
 </form>
-{% endblock %}
+</div>{% endblock %}

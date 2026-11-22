@@ -1,14 +1,14 @@
 {% extends "base.html" %}{% block title %}Customers{% endblock %}
-{% block content %}
-{% from "_export.html" import export_btns with context %}
-<h1>Customers</h1>
-<p class="actions">{{ export_btns("customers") }}</p>
-<form class="actions card" method="get"><input name="q" value="{{ q }}" placeholder="Search name or phone" style="flex:1">
-  <button class="sec">Search</button><a class="btn" href="{{ url_for('customer_form') }}">+ New customer</a></form>
+{% block content %}<div class="sk">
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
+{% call head('Customers', 'People you serve at the counter. Search by name or phone.') %}<div class="pg-actions noprint">
+  <a class="obtn primary" href="{{ url_for('customer_form') }}">{{ ic('plus') }}New customer</a>{{ export_menu("customers") }}</div>{% endcall %}
+<form class="card sk-tools noprint" method="get" role="search"><label class="sk-search">{{ ic('search') }}<input name="q" value="{{ q }}" placeholder="Search name or phone" aria-label="Search customers"></label>
+  <button class="obtn">Search</button><span class="dsub">{{ rows|length }} customer{{ '' if rows|length == 1 else 's' }}</span></form>
 <div class="card scroll"><table>
-<tr><th>Name</th><th>Phone</th><th class="r">Orders</th><th class="r">Unpaid balance</th></tr>
-{% for c in rows %}<tr><td><a href="{{ url_for('customer_detail', cid=c.id) }}">{{ c.name }}</a></td><td>{{ c.phone or '' }}</td>
-<td class="r">{{ c.orders }}</td><td class="r {{ 'neg' if c.balance > 0.009 }}">{{ c.balance|money }}</td></tr>
+<thead><tr><th>Name</th><th>Phone</th><th class="r">Orders</th><th class="r">Unpaid balance</th></tr></thead><tbody>
+{% for c in rows %}<tr><td><span class="avatar-sm" aria-hidden="true">{{ (c.name or '?')[:1]|upper }}</span><a class="nm" href="{{ url_for('customer_detail', cid=c.id) }}">{{ c.name }}</a></td><td>{{ c.phone or '' }}</td>
+<td class="r">{{ c.orders }}</td><td class="r">{% if c.balance > 0.009 %}<span class="badge-st warn">₱{{ c.balance|money }}</span>{% else %}<span class="mute">{{ c.balance|money }}</span>{% endif %}</td></tr>
 {% else %}<tr><td colspan="4" class="mute">No customers found.</td></tr>{% endfor %}
-</table></div>
-{% endblock %}
+</tbody></table></div>
+</div>{{ menu_js() }}{% endblock %}

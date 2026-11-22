@@ -1,59 +1,40 @@
 {% extends "base.html" %}{% block title %}Online products{% endblock %}
+{% from "_pm.html" import pi, export_menu, tools, script with context %}
 {% block content %}
-{% from "_export.html" import export_btns with context %}
-<h1>Online products</h1>
-<p class="actions">{{ export_btns("online_products") }}<span class="mute">The items you sell on Shopee, Lazada etc. Separate from the walk-in price list.{% if user.role == 'admin' %} Drag <span class="handle">⠿</span> or use ▲▼ to arrange. This is the order in the online order form's product list. Changes save automatically.{% endif %}</span>
-  <span id="saved" class="pos" style="display:none">Saved ✓</span></p>
-{% if user.role == 'admin' %}<p><a class="btn" href="{{ url_for('online_product_form') }}">+ New online product</a></p>{% endif %}
 {% set admin = user.role == 'admin' %}
-<div id="catlist">
-{% for cat, items in groups %}<div class="card cat">
-  <div class="cat-head">
-    {% if admin %}<span class="handle" data-handle="cat" title="Drag to move this category">⠿</span>
-    <span class="arrows"><button type="button" class="sec mini" data-move="up" data-kind="cat" title="Move category up">▲</button><button type="button" class="sec mini" data-move="down" data-kind="cat" title="Move category down">▼</button></span>{% endif %}
-    <h2 style="margin:0">{{ cat }}</h2>
-    {% if admin %}<button type="button" class="sec mini" data-az title="Sort this category's products A to Z">A–Z</button>{% endif %}
-  </div>
-  <div class="scroll"><table class="plist">
-  <thead><tr>{% if admin %}<th></th>{% endif %}<th>ID</th><th>Product</th><th class="r">Price</th><th class="r">Sold (qty)</th><th class="r">Sales</th>{% if admin %}<th></th>{% endif %}</tr></thead>
-{% for p in items %}<tbody class="prow" data-pid="{{ p.id }}"><tr class="{{ 'mute' if not p.active }}">
-{% if admin %}<td class="ctl"><span class="handle" data-handle="row" title="Drag to move">⠿</span>
-  <span class="arrows"><button type="button" class="sec mini" data-move="up" data-kind="row">▲</button><button type="button" class="sec mini" data-move="down" data-kind="row">▼</button></span></td>{% endif %}
-<td class="mute">{{ p.code }}</td><td class="pname">{{ p.name }}{% if not p.active %} <span class="pill">hidden</span>{% endif %}{% if p.description %}<div class="mute" style="font-size:12px;font-weight:400">{{ p.description }}</div>{% endif %}</td><td class="r">{{ p.unit_price|money }}</td>
-<td class="r">{{ '%g'|format(p.qty_sold) }}</td><td class="r">{{ p.sales|money }}</td>
-{% if admin %}<td><a class="btn sec mini" href="{{ url_for('online_product_form', pid=p.id) }}">Edit</a></td>{% endif %}</tr>
-</tbody>{% endfor %}</table></div></div>
-{% else %}<div class="card"><p class="mute">No online products yet.</p></div>{% endfor %}
+<div class="dash pm pm-online{{ ' adm' if admin }}">
+<div class="pg-head">
+  <div><h1>Online Products</h1><div class="dsub">The items you sell on Shopee, Lazada etc. Separate from the walk-in price list.</div></div>
+  {% if admin %}<div class="pg-actions noprint"><a class="obtn primary" href="{{ url_for('online_product_form') }}">{{ pi('plus') }}New Online Product</a>{{ export_menu("online_products") }}</div>{% endif %}
 </div>
-{% if admin %}
-<script>
-const CSRF = {{ csrf_token()|tojson }};
-const cats = document.getElementById("catlist"), savedEl = document.getElementById('saved');
-let drag = null, t;
-function payload(){ return {order:[...cats.querySelectorAll(':scope > .cat')].map(c=>({ids:[...c.querySelectorAll('tbody[data-pid]')].map(r=>r.dataset.pid)}))}; }
-function save(){ fetch('{{ url_for("online_products_reorder") }}',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF},body:JSON.stringify(payload())})
-  .then(r=>{ if(!r.ok) throw 0; savedEl.style.display='inline'; clearTimeout(t); t=setTimeout(()=>savedEl.style.display='none',2000); })
-  .catch(()=>alert('Could not save the new order. Please refresh the page and try again.')); }
-// drag and drop (mouse); the arrow buttons work everywhere, including touch screens
-document.addEventListener('mousedown',e=>{ const h=e.target.closest('[data-handle]'); if(!h) return;
-  const el=h.closest(h.dataset.handle==='cat'?'.cat':'tbody[data-pid]'); el.draggable=true; });
-document.addEventListener('mouseup',()=>document.querySelectorAll('[draggable=true]').forEach(e=>e.draggable=false));
-document.addEventListener('dragstart',e=>{ const el=e.target.closest('.cat,tbody[data-pid]'); if(!el||!el.draggable) return;
-  drag=el; el.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; e.dataTransfer.setData('text/plain',''); e.stopPropagation(); });
-document.addEventListener('dragend',()=>{ if(!drag) return; drag.classList.remove('dragging'); drag.draggable=false; drag=null; save(); });
-function after(container,sel,y){ let best=null,off=-Infinity;
-  container.querySelectorAll(':scope > '+sel).forEach(c=>{ if(c===drag) return; const b=c.getBoundingClientRect(), d=y-b.top-b.height/2;
-    if(d<0 && d>off){ off=d; best=c; } }); return best; }
-document.addEventListener('dragover',e=>{ if(!drag) return;
-  if(drag.classList.contains('cat')){ e.preventDefault(); cats.insertBefore(drag, after(cats,'.cat',e.clientY)); }
-  else { const tbl=e.target.closest('table.plist'); if(tbl && tbl===drag.parentElement){ e.preventDefault(); tbl.insertBefore(drag, after(tbl,'tbody[data-pid]',e.clientY)); } } });
-document.addEventListener('click',e=>{ const b=e.target.closest('[data-move]'); if(b){
-    const el=b.closest(b.dataset.kind==='cat'?'.cat':'tbody[data-pid]'), up=b.dataset.move==='up';
-    const sib=up?el.previousElementSibling:el.nextElementSibling; if(!sib||sib.tagName==='THEAD') return;
-    el.parentElement.insertBefore(el, up?sib:sib.nextElementSibling); el.scrollIntoView({block:'nearest'}); save(); return; }
-  const az=e.target.closest('[data-az]'); if(az){ const tbl=az.closest('.cat').querySelector('table.plist');
-    [...tbl.querySelectorAll('tbody[data-pid]')].sort((a,b)=>a.querySelector('.pname').textContent.trim().localeCompare(b.querySelector('.pname').textContent.trim(),undefined,{sensitivity:'base'}))
-      .forEach(r=>tbl.appendChild(r)); save(); } });
-</script>
-{% endif %}
+<div class="pm-info" role="note">{{ pi('info') }}<span>{% if admin %}Drag products or use the arrow controls to rearrange them. This order appears in the online order form's product list. Changes save automatically.{% else %}Prices, and the order of the online order form's product list.{% endif %}</span><span id="saved" class="pm-state" role="status" aria-live="polite" hidden></span></div>
+{{ tools(groups|length, groups|map(attribute=0)|list) }}
+<div id="cats">
+{% for cat, items in groups %}
+<section class="dcard cat collapsed" data-name="{{ cat }}">
+  <div class="cat-head">
+    {% if admin %}<span class="handle" data-handle="cat" title="Drag to move this category">{{ pi('grip') }}</span>
+    <span class="arrows"><button type="button" class="ib" data-move="up" data-kind="cat" title="Move category up" aria-label="Move {{ cat }} up">{{ pi('up') }}</button><button type="button" class="ib" data-move="down" data-kind="cat" title="Move category down" aria-label="Move {{ cat }} down">{{ pi('chev') }}</button></span>{% endif %}
+    <span class="cico">{{ pi('folder') }}</span><h2>{{ cat }}</h2><span class="ccount"><span class="cnt">{{ items|length }}</span> product{{ '' if items|length == 1 else 's' }}</span>
+    <span class="chead-r">{% if admin %}<button type="button" class="obtn sm" data-az title="Sort this category's products A to Z">{{ pi('az') }}A–Z</button>{% endif %}
+    <button type="button" class="ib fold" data-fold aria-expanded="false" title="Collapse or expand" aria-label="Collapse or expand {{ cat }}">{{ pi('chev') }}</button></span>
+  </div>
+  <div class="plist">
+  <div class="prow phead" aria-hidden="true">{% if admin %}<div class="p-ctl"></div>{% endif %}<div class="p-code">ID</div><div class="p-main">Product</div><div class="p-price">Price</div><div class="p-sold">Sold (qty)</div><div class="p-sales">Sales</div>{% if admin %}<div class="p-edit"></div>{% endif %}</div>
+  {% for p in items %}<div class="prow{{ ' off' if not p.active }}" data-pid="{{ p.id }}">
+    {% if admin %}<div class="p-ctl"><span class="handle" data-handle="row" title="Drag to move">{{ pi('grip') }}</span>
+      <span class="arrows"><button type="button" class="ib" data-move="up" data-kind="row" title="Move up" aria-label="Move {{ p.name }} up">{{ pi('up') }}</button><button type="button" class="ib" data-move="down" data-kind="row" title="Move down" aria-label="Move {{ p.name }} down">{{ pi('chev') }}</button></span></div>{% endif %}
+    <div class="p-code">{{ p.code }}</div>
+    <div class="p-main"><div class="pname">{{ p.name }}</div>{% if not p.active %}<span class="pill-off">Hidden</span>{% endif %}{% if p.description %}<div class="pdesc">{{ p.description }}</div>{% endif %}</div>
+    <div class="p-price">{% if p.unit_price %}₱{{ p.unit_price|money }}{% else %}<span class="custom">Custom</span>{% endif %}</div>
+    <div class="p-sold"><span class="mlab">Sold</span>{{ '%g'|format(p.qty_sold) }}</div>
+    <div class="p-sales"><span class="mlab">Sales</span>₱{{ p.sales|money }}</div>
+    {% if admin %}<div class="p-edit"><a class="ib" href="{{ url_for('online_product_form', pid=p.id) }}" title="Edit" aria-label="Edit {{ p.name }}">{{ pi('edit') }}</a></div>{% endif %}</div>{% endfor %}
+  </div>
+</section>
+{% else %}<div class="dcard pm-empty">No online products yet.</div>{% endfor %}
+</div>
+<div class="dcard pm-empty" id="nomatch" hidden>No products match your search.</div>
+</div>
+{{ script(admin, url_for("online_products_reorder"), ".prow[data-pid]", "var o=[];cats.querySelectorAll(':scope > .cat').forEach(function(c){o.push({ids:[].map.call(c.querySelectorAll('.prow[data-pid]'),function(r){return r.dataset.pid})})});return {order:o};") }}
 {% endblock %}

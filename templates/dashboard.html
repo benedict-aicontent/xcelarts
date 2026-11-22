@@ -1,56 +1,78 @@
 {% extends "base.html" %}{% block title %}Dashboard{% endblock %}
+{% macro di(name) %}<svg class="li" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{%
+ if name == 'plus' %}<path d="M5 12h14"/><path d="M12 5v14"/>{%
+ elif name == 'user' %}<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>{%
+ elif name == 'sales' %}<line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>{%
+ elif name == 'cash' %}<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>{%
+ elif name == 'wallet' %}<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>{%
+ elif name == 'prod' %}<path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/>{%
+ elif name == 'check' %}<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/>{%
+ elif name == 'arrow' %}<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>{% endif %}</svg>{% endmacro %}
+{% macro money(v) %}₱{{ v|money }}{% endmacro %}
+{% macro chart(title, c, ch, color) %}
+<section class="dcard chart-card" aria-label="{{ title }}">
+  <div class="chart-head"><h2>{{ title }}</h2><div class="chart-total"><span class="ct-n" style="color:{{ color }}">{{ '{:,}'.format(c.total) }}</span><span class="ct-l">order{{ '' if c.total == 1 else 's' }}</span></div></div>
+  {% if c.total == 0 %}<div class="empty">No {{ title|lower }} between {{ rfrom }} and {{ rto }}.</div>
+  {% else %}
+  <div class="chart" style="--bar:{{ color }}" role="img" aria-label="{{ title }} per {{ ch.unit }}, {{ c.total }} orders in total">
+    <div class="yax">{% for t in ch.ticks %}<span>{{ t }}</span>{% endfor %}</div>
+    <div class="plot"><i class="gl" style="bottom:100%"></i><i class="gl" style="bottom:50%"></i><i class="gl" style="bottom:0"></i>
+      <div class="bars">{% for b in c.bars %}<div class="col{{ ' on' if b.n }}" tabindex="0" data-tip="{{ b.tip }}" title="{{ b.tip }}" aria-label="{{ b.tip }}"><span class="bar" style="height:{{ b.h }}%{{ ';min-height:3px' if b.n }}"></span></div>{% endfor %}</div>
+      <div class="xax">{% for b in c.bars %}<span>{{ b.label if b.show else '' }}</span>{% endfor %}</div></div>
+  </div>{% endif %}
+</section>{% endmacro %}
 {% block content %}
-{% if tith.enabled and (tith.due or tith.is_today) %}
-<div class="banner"><strong>Tithes report is ready</strong> — {{ tith.report.label }} total:
-  <strong>₱{{ tith.report.total|money }}</strong>{% if tith.report.pending %}, still to set aside ₱{{ tith.report.pending|money }}{% endif %}.
-  <a href="{{ url_for('tithes_page') }}">Open report</a></div>
-{% endif %}
-<h1>Dashboard</h1>
-<div class="grid g4 kpis">
-  <div class="card stat"><div class="n">₱{{ d.today.s|money }}</div><div class="l">Sales today ({{ d.today.n }} orders)</div></div>
-  <div class="card stat"><div class="n">₱{{ d.collected|money }}</div><div class="l">Collected today</div></div>
-  {% if d.cost_pending %}<div class="card stat"><div class="n">{{ d.cost_pending }}</div><div class="l"><a href="{{ url_for('orders', costpending=1) }}">Orders needing a cost</a></div></div>{% endif %}
-  <div class="card stat"><div class="n">₱{{ d.unpaid.s|money }}</div><div class="l"><a href="{{ url_for('orders', unpaid=1) }}">Unpaid balances ({{ d.unpaid.n }} orders)</a></div></div>
-  <div class="card stat"><div class="n">{{ d.status_counts.get('In Production', 0) }}</div><div class="l">In production · {{ d.status_counts.get('Ready', 0) }} ready · {{ d.status_counts.get('Confirmed', 0) }} confirmed</div></div>
+<div class="dash">
+<div class="pg-head"><div><h1>Dashboard</h1><div class="dsub">{{ today.strftime('%A, %B %d, %Y').replace(' 0', ' ') }}</div></div>
+  <div class="pg-actions"><a class="obtn primary" href="{{ url_for('order_form') }}">{{ di('plus') }}New order</a><a class="obtn" href="{{ url_for('customer_form') }}">{{ di('user') }}New customer</a></div></div>
+
+<div class="kgrid">
+  <div class="kcard blue"><span class="kico">{{ di('sales') }}</span><div><div class="klab">Sales Today</div><div class="kval">{{ money(k.sales.amount) }}</div>
+    <div class="ksub">{{ k.sales.n }} order{{ '' if k.sales.n == 1 else 's' }} booked today</div>
+    {% if k.sales.online %}<div class="ksub">Walk-in {{ money(k.sales.walkin) }} · Online {{ money(k.sales.online) }}</div>{% endif %}</div></div>
+  <div class="kcard green"><span class="kico">{{ di('cash') }}</span><div><div class="klab">Collected Today</div><div class="kval">{{ money(k.collected.amount) }}</div>
+    <div class="ksub">Cash received · {{ k.collected.n }} payment{{ '' if k.collected.n == 1 else 's' }}</div>
+    {% if k.collected.online %}<div class="ksub">Walk-in {{ money(k.collected.walkin) }} · Online {{ money(k.collected.online) }}</div>{% endif %}</div></div>
+  <a class="kcard red" href="{{ url_for('orders', unpaid=1) }}"><span class="kico">{{ di('wallet') }}</span><div><div class="klab">Outstanding Balance</div><div class="kval">{{ money(k.outstanding.amount) }}</div>
+    <div class="ksub">{{ k.outstanding.n }} unpaid order{{ '' if k.outstanding.n == 1 else 's' }}</div></div></a>
+  <a class="kcard amber" href="{{ url_for('orders', status='In Production') }}"><span class="kico">{{ di('prod') }}</span><div><div class="klab">Active Production</div><div class="kval">{{ k.production.active }}</div>
+    <div class="ksub">{{ k.production.confirmed }} confirmed · {{ k.production.ready }} ready</div></div></a>
 </div>
-<div class="card online-card"><h2>Online shop <a href="{{ url_for('online_orders') }}">open →</a></h2>
-  <div class="mini-kpis">
-    <div><div class="n">₱{{ on.today.s|money }}</div><div class="l">Online sales today ({{ on.today.n }})</div></div>
-    <div><div class="n">₱{{ on.month.s|money }}</div><div class="l">{{ on.month_label }} ({{ on.month.n }} orders)</div></div>
-    <div><div class="n">{{ on.open }}</div><div class="l">Open online orders</div></div>
-    {% if on.need_customer %}<div><div class="n"><a href="{{ url_for('online_orders', show='customer') }}">{{ on.need_customer }}</a></div><div class="l">Need customer name</div></div>{% endif %}
-    {% if on.need_cost and user.role == 'admin' %}<div><div class="n"><a href="{{ url_for('online_orders', show='cost') }}">{{ on.need_cost }}</a></div><div class="l">Need cost</div></div>{% endif %}
-  </div>
-  <div class="grid g2"><div><div class="mute">Online sales, last 30 days</div>{{ on.trend_svg|safe }}</div>
-  <div><div class="mute">This month by platform</div>{{ on.platform_svg|safe or '<p class="mute">No online sales this month.</p>'|safe }}</div></div></div>
-<p class="actions"><a class="btn" href="{{ url_for('order_form') }}">+ New order</a>
-  <a class="btn sec" href="{{ url_for('customer_form') }}">+ New customer</a></p>
-<div class="grid g2">
-  <div class="card"><h2>Waiting for {{ '%g'|format(pct) }}% down payment</h2>
-    {% for o in d.awaiting_dp %}<div><a href="{{ url_for('order_detail', oid=o.id) }}">{{ o.order_no }}</a> {{ o.customer }}
-      <span class="mute">paid ₱{{ o.amount_paid|money }} of ₱{{ o.total|money }}</span></div>
-    {% else %}<p class="mute">Nothing waiting.</p>{% endfor %}</div>
-  <div class="card"><h2>Due within 3 days / overdue</h2>
-    {% for o in d.due_soon %}<div><a href="{{ url_for('order_detail', oid=o.id) }}">{{ o.order_no }}</a> {{ o.customer }}
-      <span class="pill s-{{ o.status }}">{{ o.status }}</span> <span class="mute">due {{ o.due_date }}</span></div>
-    {% else %}<p class="mute">Nothing due soon.</p>{% endfor %}</div>
-  <div class="card"><h2>Ready for pickup</h2>
-    {% for o in d.ready %}<div><a href="{{ url_for('order_detail', oid=o.id) }}">{{ o.order_no }}</a> {{ o.customer }}
-      {% if o.bal > 0.009 %}<span class="neg">balance ₱{{ o.bal|money }}</span>{% endif %}</div>
-    {% else %}<p class="mute">Nothing waiting for pickup.</p>{% endfor %}</div>
-  <div class="card"><h2>Low stock{% if low_total %} ({{ low_total }}){% endif %}</h2>
-    {% for m in low %}<div><a href="{{ url_for('material_detail', mid=m.id) }}">{{ m.name }}</a>
-      <span class="neg">{{ '%g'|format(m.on_hand) }} {{ m.unit }}</span> <span class="mute">reorder at {{ '%g'|format(m.reorder_level) }}</span></div>
-    {% else %}<p class="mute">Nothing is below its reorder level. Set levels on each material's page.</p>{% endfor %}
-    {% if low_total > low|length %}<div><a href="{{ url_for('inventory_page', view='low') }}">See all {{ low_total }}</a></div>{% endif %}
-    {% if neg %}<p class="neg">{{ neg }} material(s) show negative stock — <a href="{{ url_for('inventory_page', view='negative') }}">review</a>.</p>{% endif %}</div>
-  <div class="card"><h2>Machine maintenance{% if d.maint_due %} ({{ d.maint_due|length }}){% endif %}</h2>
-    {% for r in d.maint_due %}<div><a href="{{ url_for('machine_detail', mid=r.machine_id) }}">{{ r.machine }}</a> — {{ r.task }}
-      <span class="{{ 'neg' if r.state == 'overdue' }}">{{ 'overdue' if r.state == 'overdue' else 'due soon' }}</span>
-      <span class="mute">{% if r.days_left is not none %}{{ r.days_left }} d{% endif %}{% if r.pages_left is not none %} · {{ r.pages_left }} pages{% endif %}</span></div>
-    {% else %}<p class="mute">Nothing due. Set up reminders on each machine's page.</p>{% endfor %}</div>
-  <div class="card"><h2>Recent orders</h2>
-    {% for o in d.recent %}<div><a href="{{ url_for('order_detail', oid=o.id) }}">{{ o.order_no }}</a> {{ o.customer }}
-      <span class="pill s-{{ o.status }}">{{ o.status }}</span> <span class="mute nowrap">₱{{ o.total|money }} · {{ o.order_date }}</span></div>{% endfor %}</div>
+
+<section class="dcard range-card">
+  <div class="range-head"><h2>Orders by channel</h2><span class="dsub">{{ {'day':'Daily','week':'Weekly','month':'Monthly'}[ch.unit] }} order count · {{ rfrom }} to {{ rto }} ({{ ch.ndays }} day{{ '' if ch.ndays == 1 else 's' }})</span></div>
+  <form method="get" class="range-form">
+    <div class="seg2" role="tablist">{% for key, label in ranges if key != 'custom' %}<a href="{{ url_for('dashboard', range=key) }}" class="{{ 'on' if rkey == key }}"{% if rkey == key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</div>
+    <input type="hidden" name="range" value="custom">
+    <label class="rf">From<input type="date" name="from" value="{{ rfrom }}" required></label>
+    <label class="rf">To<input type="date" name="to" value="{{ rto }}" required></label>
+    <button class="obtn{{ ' primary' if rkey == 'custom' }}">Apply</button>
+  </form>
+</section>
+<div class="chart-grid">
+  {{ chart('Walk-in orders', ch.walkin, ch, 'var(--red)') }}
+  {{ chart('Online orders', ch.online, ch, '#2699C5') }}
+</div>
+
+<div class="dgrid">
+  <section class="dcard ac" aria-label="Action Center">
+    <div class="ac-head"><h2>Action Center</h2>{% if ac.alerts %}<span class="ac-sum">{{ ac.alerts|length }} item{{ '' if ac.alerts|length == 1 else 's' }}{% if ac.urgent %} · <b>{{ ac.urgent }} urgent</b>{% endif %}</span>{% endif %}</div>
+    {% for a in ac.alerts %}<a class="alert {{ a.sev }}" href="{{ a.url }}">
+      <span class="sev" title="{{ {'high': 'Urgent', 'med': 'Needs attention', 'low': 'Housekeeping', 'info': 'For your information'}[a.sev] }}"></span>
+      <span class="atxt"><span class="atitle">{{ a.title }}</span><span class="adesc">{{ a.desc }}</span></span>
+      <span class="acat">{{ a.cat }}</span><span class="acount">{{ a.n }}</span><span class="agoto" aria-hidden="true">{{ di('arrow') }}</span></a>
+    {% else %}<div class="allclear">{{ di('check') }}<div><strong>All clear</strong><span>No payments, stock, production or maintenance items need attention.</span></div></div>{% endfor %}
+  </section>
+  <section class="dcard recent" aria-label="Recent orders">
+    <div class="ac-head"><h2>Recent orders</h2><a class="viewall" href="{{ url_for('orders') }}">View all {{ di('arrow') }}</a></div>
+    <div class="scroll"><table class="otbl rtbl">
+      <tr><th>Order</th><th>Customer</th><th>Channel</th><th>Status</th><th class="r">Total</th><th>Date</th></tr>
+      {% for o in recent %}<tr><td><a class="ono" href="{{ url_for('online_order_detail' if o.k == 'o' else 'order_detail', oid=o.id) }}">{{ o.order_no }}</a></td>
+        <td>{{ o.customer }}</td><td>{{ o.channel }}</td><td><span class="pill s-{{ o.status }}">{{ o.status }}</span></td>
+        <td class="r">{{ o.total|money }}</td><td class="nowrap mute">{{ o.order_date }}</td></tr>
+      {% else %}<tr><td colspan="6" class="mute">No orders yet.</td></tr>{% endfor %}
+    </table></div>
+  </section>
+</div>
 </div>
 {% endblock %}

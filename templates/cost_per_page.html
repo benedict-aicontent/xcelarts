@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block title %}Cost per page{% endblock %}
-{% block content %}
-<h1>Cost per page</h1>
+{% block content %}<div class="sk">
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
+{{ head('Cost per page', 'What each printed page really costs, from materials and machine use.') }}
 <p class="mute" style="max-width:820px">Works out the ink, toner, drum and electricity cost of one printed or copied page and adds it to every <strong>Print</strong> and <strong>Xerox</strong> order when it goes into production. New printers (Machines tab) and new Print / Xerox products (Products tab) appear here by themselves. Switch any of them off, or type your own value, at any time. Other products are not affected.</p>
 {% set missing = [] %}
 {% for m in machines if m.cm_on %}{% for s in m.supplies if s.enabled and s.per_page == 0 %}{% if missing.append(m.name ~ ' – ' ~ s.label) %}{% endif %}{% endfor %}{% endfor %}
@@ -135,4 +136,4 @@
   calc();
 })();
 </script>
-{% endblock %}
+</div>{% endblock %}

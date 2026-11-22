@@ -19,6 +19,17 @@ def period_range(period, value):
     if period == "day":
         d = datetime.date.fromisoformat(value)
         return d.isoformat(), (d + datetime.timedelta(days=1)).isoformat(), d.strftime("%B %d, %Y")
+    if period == "range":
+        a, b = (datetime.date.fromisoformat(x) for x in value.split(".."))
+        if b < a:
+            a, b = b, a
+        if a == b:
+            lab = a.strftime("%B %d, %Y")
+        elif a.year == b.year:
+            lab = "%s \u2013 %s" % (a.strftime("%b %d"), b.strftime("%b %d, %Y"))
+        else:
+            lab = "%s \u2013 %s" % (a.strftime("%b %d, %Y"), b.strftime("%b %d, %Y"))
+        return a.isoformat(), (b + datetime.timedelta(days=1)).isoformat(), lab
     if period == "year":
         y = int(value)
         return "%04d-01-01" % y, "%04d-01-01" % (y + 1), str(y)
@@ -30,6 +41,39 @@ def period_range(period, value):
 def default_value(period, today=None):
     today = today or datetime.date.today()
     return {"day": today.isoformat(), "month": today.strftime("%Y-%m"), "year": str(today.year)}[period]
+
+
+REPORT_RANGES = [("today", "Today"), ("7", "Last 7 days"), ("30", "Last 30 days"), ("month", "This month"), ("custom", "Custom")]
+
+
+def parse_args(args, today=None):
+    """Read the report filter from a query string -> (period, value, key, from_date, to_date).
+    New style: range=today|7|30|month|custom (+from/to). Old links (period=day|month|year&value=) still work.
+    Raises ValueError on bad dates."""
+    t = today or datetime.date.today()
+    key = args.get("range")
+    if not key and args.get("period") in ("day", "month", "year"):
+        period = args["period"]
+        a, e, _ = period_range(period, args.get("value") or default_value(period, t))
+        return period, args.get("value") or default_value(period, t), "custom", \
+            datetime.date.fromisoformat(a), datetime.date.fromisoformat(e) - datetime.timedelta(days=1)
+    key = key if key in dict(REPORT_RANGES) else "month"
+    if key == "today":
+        a = b = t
+    elif key == "7":
+        a, b = t - datetime.timedelta(days=6), t
+    elif key == "30":
+        a, b = t - datetime.timedelta(days=29), t
+    elif key == "custom":
+        a = datetime.date.fromisoformat(args.get("from", ""))
+        b = datetime.date.fromisoformat(args.get("to", "")) if args.get("to") else t
+        if b < a:
+            a, b = b, a
+        if (b - a).days > 3660:
+            raise ValueError("range too long")
+    else:
+        a, b = t.replace(day=1), t
+    return "range", "%s..%s" % (a.isoformat(), b.isoformat()), key, a, b
 
 
 def prev_month(today):
@@ -130,6 +174,8 @@ def sales_report(conn, period, value):
     data["summary"].update({"stockout_loss": so_loss, "stockout_personal": so_by.get("personal", 0), "count_net": round(count_net, 2)})
     data["online"] = online_report(conn, period, value)
     o = data["online"]["summary"]
+    data["summary"].update({"outstanding": round(sum(r["balance"] for r in data["unpaid"]) + o["unpaid"], 2),
+                            "outstanding_orders": len(data["unpaid"]) + o["unpaid_orders"]})
     # whole business = walk-in shop + online shop (the tables above this point are walk-in shop only)
     data["summary"].update({"shop_profit_paid": profit, "online_sales": o["sales"], "online_orders": o["orders"],
                             "online_profit_paid": o["profit_paid"], "all_sales": s["sales"] + o["sales"],
@@ -193,7 +239,38 @@ def svg_hbars(items, color="var(--online)"):
     return "".join(out)
 
 
-def online_trend(conn, start, end, by="day"):
+PIE_COLORS = ["#2699C5", "#E53945", "#16A36A", "#E69A32", "#7C6BC4", "#98A2B3"]
+# Fixed colour per online platform (never depends on rank): Shopee orange, Lazada dark red, Facebook blue, TikTok black, others gray
+PLATFORM_COLORS = {"shopee": "#F26B21", "lazada": "#B3202B", "facebook": "#1877F2", "tiktok": "#111827"}
+PLATFORM_OTHER = "#98A2B3"
+
+
+def platform_color(name):
+    return PLATFORM_COLORS.get((name or "").strip().lower(), PLATFORM_OTHER)
+
+
+def svg_pie(items):
+    """Pie chart as inline SVG. items = [(label, value, color)]; tooltips on hover."""
+    tot = sum(max(v, 0) for _, v, _ in items)
+    if tot <= 0:
+        return ""
+    r = 8.0
+    circ = 6.2831853 * r
+    out = ['<svg viewBox="0 0 32 32" class="pie" role="img" aria-label="Sales by platform">']
+    done = 0.0
+    for label, v, color in items:
+        if v <= 0:
+            continue
+        frac = v / tot
+        out.append('<circle cx="16" cy="16" r="%g" fill="none" stroke="%s" stroke-width="16" stroke-dasharray="%.4f %.4f" '
+                   'stroke-dashoffset="%.4f" transform="rotate(-90 16 16)"><title>%s: \u20b1%s (%.1f%%)</title></circle>'
+                   % (r, color, frac * circ, circ - frac * circ, -done * circ, label, "{:,.2f}".format(v), frac * 100))
+        done += frac
+    out.append("</svg>")
+    return "".join(out)
+
+
+def online_trend(conn, start, end, by="day", mlabel="%b"):
     """Sales per day (or per month) between start and end (end exclusive) -> [(label, value)]."""
     fmt, width = ("%Y-%m-%d", 10) if by == "day" else ("%Y-%m", 7)
     got = {r["k"]: r["s"] for r in conn.execute(
@@ -202,7 +279,7 @@ def online_trend(conn, start, end, by="day"):
     d, last, out = datetime.date.fromisoformat(start), datetime.date.fromisoformat(end), []
     while d < last:
         key = d.strftime(fmt)
-        out.append((d.strftime("%b %d") if by == "day" else d.strftime("%b"), got.get(key, 0)))
+        out.append((d.strftime("%b %d") if by == "day" else d.strftime(mlabel), got.get(key, 0)))
         d = d + datetime.timedelta(days=1) if by == "day" else (d.replace(day=1) + datetime.timedelta(days=32)).replace(day=1)
     return out
 
@@ -221,6 +298,8 @@ def online_report(conn, period, value):
     d = {"summary": {"orders": s["n"], "sales": s["sales"], "cost": s["cost"], "collected": collected, "profit_paid": profit,
                      "unpaid": conn.execute("SELECT COALESCE(SUM(total-amount_paid),0) s FROM online_orders WHERE total-amount_paid>0.009 AND "
                                             + ONLINE_VALID).fetchone()["s"],
+                     "unpaid_orders": conn.execute("SELECT COUNT(*) n FROM online_orders WHERE total-amount_paid>0.009 AND "
+                                                   + ONLINE_VALID).fetchone()["n"],
                      "need_customer": conn.execute("SELECT COUNT(*) n FROM online_orders o JOIN online_customers c ON c.id=o.customer_id "
                                                    "WHERE c.is_placeholder=1 AND o." + ONLINE_VALID).fetchone()["n"],
                      "need_cost": conn.execute("SELECT COUNT(*) n FROM online_orders WHERE cost_pending=1 AND " + ONLINE_VALID).fetchone()["n"]}}
@@ -243,11 +322,21 @@ def online_report(conn, period, value):
         d["trend"], d["trend_label"] = online_trend(conn, start, end, "month"), "Online sales per month"
     elif period == "month":
         d["trend"], d["trend_label"] = online_trend(conn, start, end, "day"), "Online sales per day"
+    elif period == "range":
+        ndays = (datetime.date.fromisoformat(end) - datetime.date.fromisoformat(start)).days
+        if ndays > 92:
+            d["trend"], d["trend_label"] = online_trend(conn, start, end, "month", "%b %y"), "Online sales per month"
+        else:
+            d["trend"], d["trend_label"] = online_trend(conn, start, end, "day"), "Online sales per day"
     else:
         a = (datetime.date.fromisoformat(start) - datetime.timedelta(days=6)).isoformat()
         d["trend"], d["trend_label"] = online_trend(conn, a, end, "day"), "Online sales, last 7 days"
-    d["trend_svg"] = svg_columns(d["trend"])
+    d["trend_svg"] = svg_columns(d["trend"], "#2699C5")
     d["platform_svg"] = svg_hbars([(r["platform"], r["sales"], "%d orders" % r["orders"]) for r in d["by_platform"]])
+    tot = sum(r["sales"] for r in d["by_platform"])
+    d["platform_pie"] = [dict(r, color=platform_color(r["platform"]), pct=(r["sales"] / tot * 100 if tot else 0))
+                         for i, r in enumerate(d["by_platform"])]
+    d["pie_svg"] = svg_pie([(r["platform"], r["sales"], r["color"]) for r in d["platform_pie"]])
     return d
 
 
@@ -284,9 +373,34 @@ def unpaid_orders(conn):
 
 
 # ---------------------------------------------------------------- tithes
-def tithes_report(conn, month):
-    """Tithes for orders fully paid during `month` (YYYY-MM). Mirrors the Excel: rate x (amount - cost)."""
-    start, end, label = period_range("month", month)
+def tithes_report(conn, month, to_month=None, pending_only=False):
+    """Tithes for orders fully paid from `month` through `to_month` (YYYY-MM, inclusive; default one month).
+    Mirrors the Excel: rate x (amount - cost). Summary figures always cover every order in the range;
+    pending_only only trims the rows that are listed."""
+    to_month = to_month or month
+    if to_month < month:
+        month, to_month = to_month, month
+    if len(month) == 10 or len(to_month) == 10:
+        # exact From/To dates (a month-only value is widened to its first / last day)
+        a = datetime.date.fromisoformat(month if len(month) == 10 else month + "-01")
+        if len(to_month) == 10:
+            b = datetime.date.fromisoformat(to_month)
+        else:
+            y, m = int(to_month[:4]), int(to_month[5:])
+            b = datetime.date(y + (m == 12), m % 12 + 1, 1) - datetime.timedelta(days=1)
+        if b < a:
+            a, b = b, a
+        start, end, label = period_range("range", "%s..%s" % (a, b))
+    else:
+        start, _, label = period_range("month", month)
+        _, end, label_to = period_range("month", to_month)
+        if to_month != month:
+            if month.endswith("-01") and to_month.endswith("-12") and month[:4] == to_month[:4]:
+                label = month[:4]
+            else:
+                a = datetime.date(int(month[:4]), int(month[5:]), 1).strftime("%b %Y")
+                b = datetime.date(int(to_month[:4]), int(to_month[5:]), 1).strftime("%b %Y")
+                label = "%s \u2013 %s" % (a, b)
     rate = float(db.get_setting(conn, "tithes_rate", "10")) / 100.0
     rows = []
     for r in conn.execute(
@@ -311,10 +425,16 @@ def tithes_report(conn, month):
         d["profit"], d["tithe"], d["src"], d["key"] = profit, round(profit * rate, 2), "online", "o%d" % r["id"]
         rows.append(d)
     rows.sort(key=lambda x: (x["paid_in_full_at"], x["order_no"]))
+    all_keys = [x["key"] for x in rows]
     total = round(sum(r["tithe"] for r in rows), 2)
     done = round(sum(r["tithe"] for r in rows if r["tithe_set_aside"]), 2)
-    return {"month": month, "label": label, "rate": rate * 100, "rows": rows,
+    shown = [x for x in rows if not x["tithe_set_aside"]] if pending_only else rows
+    return {"month": month, "to": to_month, "label": label, "rate": rate * 100, "from_date": start,
+            "to_date": (datetime.date.fromisoformat(end) - datetime.timedelta(days=1)).isoformat(), "rows": shown, "all_keys": all_keys,
+            "pending_only": pending_only, "n_all": len(rows),
             "profit": round(sum(r["profit"] for r in rows), 2), "revenue": round(sum(r["total"] for r in rows), 2),
+            "shown_profit": round(sum(r["profit"] for r in shown), 2), "shown_revenue": round(sum(r["total"] for r in shown), 2),
+            "shown_tithe": round(sum(r["tithe"] for r in shown), 2),
             "total": total, "set_aside": done, "pending": round(total - done, 2),
             "pending_cost": sum(1 for r in rows if r["cost_pending"]),
             "shop_total": round(sum(r["tithe"] for r in rows if r["src"] == "shop"), 2),
@@ -417,7 +537,7 @@ def build_tithes_workbook(t):
     wb = Workbook()
     rows = [(r["paid_in_full_at"], r["order_no"], "Online" if r["src"] == "online" else "Shop", r["customer"], r["category"] or "",
              r["total"], r["cost"], r["profit"], r["tithe"], "Yes" if r["tithe_set_aside"] else "No") for r in t["rows"]]
-    ws = _sheet(wb, "Tithes " + t["month"],
+    ws = _sheet(wb, "Tithes " + (t["month"] if t["to"] == t["month"] else t["month"] + " to " + t["to"]),
                 ["Date paid", "Order #", "Source", "Customer", "Category", "Amount", "Cost", "Profit",
                  "Tithes (%g%%)" % t["rate"], "Set aside"], rows, (6, 7, 8, 9), first=True)
     ws.append([])
@@ -430,6 +550,16 @@ def build_tithes_workbook(t):
             if isinstance(c.value, (int, float)):
                 c.number_format = MONEY
     return wb
+
+
+def tithes_csv(t):
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Date paid", "Order #", "Source", "Customer", "Category", "Amount", "Cost", "Profit", "Tithes (%g%%)" % t["rate"], "Set aside"])
+    for r in t["rows"]:
+        w.writerow([r["paid_in_full_at"], r["order_no"], "Online" if r["src"] == "online" else "Shop", r["customer"], r["category"] or "",
+                    r["total"], r["cost"], r["profit"], r["tithe"], "Yes" if r["tithe_set_aside"] else "No"])
+    return out.getvalue().encode("utf-8-sig")
 
 
 def workbook_bytes(wb):
@@ -461,3 +591,136 @@ def online_orders_csv(conn, period, value):
         w.writerow([r["order_no"], r["legacy_id"], r["order_date"], r["platform"], r["platform_order_id"], r["customer"],
                     r["status"], r["total"], r["amount_paid"], r["cost"]])
     return out.getvalue().encode("utf-8-sig")
+
+
+# ---------------------------------------------------------------- sales by category / product
+UNCAT = "Uncategorized"
+SRC_LABEL = {"w": "Walk-in", "o": "Online"}
+
+
+def _cat_rows(conn, src, start, end, cat="", pid=""):
+    """Rows of (category, product) for one source: 'w' walk-in or 'o' online. Cancelled (and, walk-in, Quotation) are left out,
+    exactly like the Reports page. Lines without a product are grouped under Uncategorized by their typed description."""
+    if src == "w":
+        items, orders, prods, valid = "order_items", "orders", "products", "o." + VALID
+        cat_expr = "COALESCE(c.name,'%s')" % UNCAT
+        join = "LEFT JOIN products p ON p.id=i.product_id LEFT JOIN categories c ON c.id=p.category_id"
+    else:
+        items, orders, prods, valid = "online_order_items", "online_orders", "online_products", "o." + ONLINE_VALID
+        cat_expr = "COALESCE(p.category,'%s')" % UNCAT
+        join = "LEFT JOIN online_products p ON p.id=i.product_id"
+    # Item cost = its own extra cost + its share of the order's material cost (orders.cost minus the extra costs),
+    # shared by amount, so the cost here adds up to the order's Total cost.
+    cost_expr = ("(i.cost + MAX(o.cost - ag.sc, 0) * CASE WHEN ag.st > 0 THEN i.line_total / ag.st ELSE 1.0 / ag.n END)")
+    join += " JOIN (SELECT order_id, SUM(cost) sc, SUM(line_total) st, COUNT(*) n FROM %s GROUP BY order_id) ag ON ag.order_id=i.order_id" % items
+    where, args = ["o.order_date>=?", "o.order_date<?", valid], [start, end]
+    if cat:
+        where.append("i.product_id IS NULL" if cat == UNCAT else cat_expr + "=?")
+        if cat != UNCAT:
+            args.append(cat)
+    if pid != "":
+        where.append("i.product_id IS NULL" if str(pid) == "0" else "i.product_id=?")
+        if str(pid) != "0":
+            args.append(int(pid))
+    base = " FROM %s i JOIN %s o ON o.id=i.order_id %s WHERE %s" % (items, orders, join, " AND ".join(where))
+    prod_expr = "COALESCE(p.name, NULLIF(TRIM(i.description),''), '(no description)')"
+    lines = [dict(r) for r in conn.execute(
+        "SELECT %s category, i.product_id pid, %s product, SUM(i.qty) qty, SUM(i.line_total) sales, SUM(%s) cost, "
+        "COUNT(DISTINCT i.order_id) orders%s GROUP BY category, i.product_id, CASE WHEN i.product_id IS NULL THEN %s END"
+        % (cat_expr, prod_expr, cost_expr, base, prod_expr), args)]
+    ocount = {r["category"]: r["n"] for r in conn.execute(
+        "SELECT %s category, COUNT(DISTINCT i.order_id) n%s GROUP BY category" % (cat_expr, base), args)}
+    cats = {}
+    for r in lines:
+        r["profit"] = r["sales"] - r["cost"]
+        c = cats.setdefault(r["category"], {"name": r["category"], "qty": 0, "sales": 0, "cost": 0, "products": []})
+        c["qty"] += r["qty"]; c["sales"] += r["sales"]; c["cost"] += r["cost"]
+        c["products"].append(r)
+    out = []
+    for c in cats.values():
+        c["profit"] = c["sales"] - c["cost"]
+        c["orders"] = ocount.get(c["name"], 0)
+        c["products"].sort(key=lambda r: (-r["sales"], r["product"]))
+        out.append(c)
+    out.sort(key=lambda c: (c["name"] == UNCAT, -c["sales"], c["name"]))   # Uncategorized always last
+    tot = {"qty": sum(c["qty"] for c in out), "sales": sum(c["sales"] for c in out), "cost": sum(c["cost"] for c in out)}
+    tot["profit"] = tot["sales"] - tot["cost"]
+    tot["orders"] = conn.execute("SELECT COUNT(DISTINCT i.order_id) n" + base, args).fetchone()["n"]
+    return {"src": src, "label": SRC_LABEL[src], "cats": out, "total": tot}
+
+
+def category_summary(conn, start, end, sources=("w", "o"), cat="", pid=""):
+    """pid is 'w:12' / 'o:5' / 'w:0' (walk-in line without a product). A chosen product only shows its own source."""
+    psrc, pval = (pid.split(":", 1) + [""])[:2] if pid else ("", "")
+    out = []
+    for s in ("w", "o"):
+        if s not in sources or (psrc and psrc != s):
+            continue
+        out.append(_cat_rows(conn, s, start, end, cat, pval if psrc == s else ""))
+    return out
+
+
+def category_catalog(conn):
+    """Everything the filters can offer, per source: [{name, products:[{id,name}]}] (Uncategorized last)."""
+    w = {}
+    for r in conn.execute("SELECT c.name cat, p.id, p.name FROM products p JOIN categories c ON c.id=p.category_id "
+                          "ORDER BY c.sort_order, c.name, p.sort_order, p.name"):
+        w.setdefault(r["cat"], []).append({"id": r["id"], "name": r["name"]})
+    o = {}
+    for r in conn.execute("SELECT category cat, id, name FROM online_products ORDER BY category, sort_order, name"):
+        o.setdefault(r["cat"], []).append({"id": r["id"], "name": r["name"]})
+    return {"w": [{"name": k, "products": v} for k, v in w.items()], "o": [{"name": k, "products": v} for k, v in o.items()]}
+
+
+def category_flat(sections):
+    rows = []
+    for s in sections:
+        for c in s["cats"]:
+            for p in c["products"]:
+                rows.append((s["label"], c["name"], p["product"], p["orders"], p["qty"], p["sales"], p["cost"], p["profit"]))
+    return rows
+
+
+CAT_HEAD = ["Source", "Category", "Product", "Orders", "Qty", "Sales", "Cost", "Profit"]
+
+
+def category_csv(sections):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(CAT_HEAD)
+    for r in category_flat(sections):
+        w.writerow(list(r[:5]) + ["%.2f" % x for x in r[5:]])
+    return "﻿" + buf.getvalue()
+
+
+def category_workbook(sections, label):
+    wb = Workbook()
+    first = True
+    for s in sections:
+        rows = []
+        for c in s["cats"]:
+            rows.append((c["name"], "ALL PRODUCTS", c["orders"], c["qty"], c["sales"], c["cost"], c["profit"]))
+            rows += [(c["name"], p["product"], p["orders"], p["qty"], p["sales"], p["cost"], p["profit"]) for p in c["products"]]
+        t = s["total"]
+        rows.append(("TOTAL", "", t["orders"], t["qty"], t["sales"], t["cost"], t["profit"]))
+        _sheet(wb, s["label"] + " sales", ["Category", "Product", "Orders", "Qty", "Sales", "Cost", "Profit"], rows,
+               money_cols=(5, 6, 7), first=first)
+        first = False
+    if first:
+        _sheet(wb, "Sales by category", CAT_HEAD, [], first=True)
+    return wb
+
+
+def cat_bars_html(items):
+    """Top-category bars as responsive HTML (presentation of the same [(label, sales, note)] data the SVG used). Highest = red."""
+    from html import escape
+    if not items:
+        return ""
+    top = max(v for _, v, _ in items) or 1
+    rows = []
+    for i, (label, v, _n) in enumerate(items):
+        w = max(100.0 * v / top, 1.5 if v else 0)
+        rows.append('<div class="cs-br" title="%s: \u20b1%s"><span class="cs-bl">%s</span><span class="cs-bt"><i class="%s" style="width:%.1f%%"></i></span>'
+                    '<span class="cs-bv">\u20b1%s</span></div>' % (escape(label), "{:,.2f}".format(v), escape(label),
+                                                                   "top" if i == 0 else "", w, "{:,.0f}".format(v)))
+    return '<div class="cs-bars">' + "".join(rows) + "</div>"

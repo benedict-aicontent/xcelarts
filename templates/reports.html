@@ -1,497 +1,165 @@
 {% extends "base.html" %}{% block title %}Reports{% endblock %}
+{% macro ri(name) %}<svg class="li" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{%
+ if name == 'sales' %}<line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>{%
+ elif name == 'cash' %}<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>{%
+ elif name == 'wallet' %}<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>{%
+ elif name == 'trend' %}<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>{%
+ elif name == 'bag' %}<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>{%
+ elif name == 'globe' %}<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>{%
+ elif name == 'hash' %}<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="M16 3l-2 18"/>{%
+ elif name == 'box' %}<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>{%
+ elif name == 'card' %}<rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/>{%
+ elif name == 'check' %}<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>{%
+ elif name == 'cart' %}<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>{%
+ elif name == 'out' %}<path d="M7 7h10v10"/><path d="M7 17 17 7"/>{%
+ elif name == 'warn' %}<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>{%
+ elif name == 'down' %}<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>{%
+ elif name == 'chev' %}<path d="m6 9 6 6 6-6"/>{%
+ elif name == 'file' %}<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>{% endif %}</svg>{% endmacro %}
+{% macro kpi(label, value, sub, color, icon, neg=false, tip='') %}<div class="kcard {{ color }}"{% if tip %} title="{{ tip }}"{% endif %}><span class="kico">{{ ri(icon) }}</span><div class="kbody"><div class="klab">{{ label }}</div><div class="kval{{ ' neg' if neg }}">{{ value }}</div><div class="ksub">{{ sub }}</div></div></div>{% endmacro %}
+{% macro money(v) %}₱{{ v|money }}{% endmacro %}
 {% block content %}
-<h1>Reports — {{ d.label }}</h1>
-<style>
-  .report-toolbar {
-    display: grid;
-    grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.4fr) auto;
-    gap: 14px;
-    align-items: end;
-  }
-  .report-toolbar .field {
-    min-width: 0;
-  }
-  .report-toolbar label,
-  .report-exports .export-heading {
-    display: block;
-    margin-bottom: 7px;
-    font-size: .85rem;
-    font-weight: 600;
-  }
-  .report-toolbar select,
-  .report-toolbar input {
-    width: 100%;
-    min-height: 42px;
-    box-sizing: border-box;
-  }
-  .report-toolbar button {
-    min-height: 42px;
-    min-width: 120px;
-    white-space: nowrap;
-  }
-  .report-exports {
-    margin-top: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-  .report-exports .export-heading {
-    margin: 0;
-    color: var(--muted, #777);
-  }
-  .report-export-links {
-    display: flex;
-    gap: 9px;
-    flex-wrap: wrap;
-  }
-  .report-export-links .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 40px;
-    padding: 0 14px;
-    white-space: nowrap;
-    text-decoration: none;
-  }
-  @media (max-width: 640px) {
-    .report-toolbar {
-      grid-template-columns: 1fr;
-    }
-    .report-toolbar button {
-      width: 100%;
-    }
-    .report-exports {
-      align-items: stretch;
-      flex-direction: column;
-    }
-    .report-export-links {
-      display: grid;
-      grid-template-columns: 1fr;
-    }
-    .report-export-links .btn {
-      width: 100%;
-      box-sizing: border-box;
-    }
-  }
+{% set s = d.summary %}{% set o = d.online %}
+{% set qs = {'range': 'custom', 'from': rfrom, 'to': rto} %}
+<div class="dash rep">
+<div class="pg-head">
+  <div><h1>Reports</h1><div class="dsub">Reporting period: <strong>{{ d.label }}</strong></div></div>
+  <div class="pg-actions noprint">
+    <a class="obtn" href="{{ url_for('report_categories', range='custom', **{'from': rfrom, 'to': rto}) }}">{{ ri('box') }}Sales by category</a>
+    <details class="xmenu" id="xmenu">
+      <summary class="obtn primary" aria-haspopup="menu">{{ ri('down') }}Export Report{{ ri('chev') }}</summary>
+      <div class="xlist" role="menu" aria-label="Export options">
+        <a role="menuitem" href="{{ url_for('report_export', **qs) }}">{{ ri('file') }}<span>Excel (.xlsx)</span></a>
+        <a role="menuitem" href="{{ url_for('report_export', fmt='csv', **qs) }}">{{ ri('file') }}<span>CSV – Shop Orders</span></a>
+        <a role="menuitem" href="{{ url_for('report_export', fmt='csv_online', **qs) }}">{{ ri('file') }}<span>CSV – Online Orders</span></a>
+      </div>
+    </details>
+  </div>
+</div>
 
-  /* Reports dashboard refresh — visual styling only */
-  .report-page,
-  body {
-    --report-ink: #172b4d;
-    --report-muted: #718096;
-    --report-line: #e1e8f0;
-    --report-soft: #f3f6fa;
-    --report-teal: #0e7490;
-  }
-
-  body:has(.report-toolbar) {
-    background: #f3f6fa;
-  }
-
-  h1 {
-    color: var(--report-ink, #172b4d);
-    font-size: clamp(1.65rem, 2.4vw, 2.15rem);
-    font-weight: 800;
-    letter-spacing: -0.035em;
-    margin: 0 0 18px;
-  }
-
-  h2 {
-    color: var(--report-ink, #172b4d);
-    font-size: 1.08rem;
-    font-weight: 750;
-    letter-spacing: -0.015em;
-    margin: 0 0 16px;
-  }
-
-  .card {
-    background: #fff;
-    border: 1px solid var(--report-line, #e1e8f0);
-    border-radius: 15px;
-    box-shadow: 0 3px 12px rgba(23, 43, 77, .035);
-    padding: 19px 21px;
-  }
-
-  /* Filter and export panel */
-  .card.noprint {
-    padding: 20px 22px;
-    margin-bottom: 20px;
-    border-color: #dce5ef;
-    box-shadow: 0 5px 18px rgba(23, 43, 77, .045);
-  }
-
-  .report-toolbar {
-    grid-template-columns: minmax(180px, .9fr) minmax(220px, 1.25fr) auto;
-    gap: 16px;
-  }
-
-  .report-toolbar label,
-  .report-exports .export-heading {
-    color: #64748b;
-    font-size: .76rem;
-    font-weight: 750;
-    letter-spacing: .045em;
-    text-transform: uppercase;
-  }
-
-  .report-toolbar select,
-  .report-toolbar input {
-    min-height: 44px;
-    padding: 0 13px;
-    color: #26364b;
-    background: #f8fafc;
-    border: 1px solid #dce4ee;
-    border-radius: 9px;
-    font: inherit;
-    outline: none;
-    transition: border-color .18s ease, box-shadow .18s ease;
-  }
-
-  .report-toolbar select:focus,
-  .report-toolbar input:focus {
-    border-color: #0e7490;
-    box-shadow: 0 0 0 3px rgba(14, 116, 144, .12);
-  }
-
-  .report-toolbar button {
-    min-height: 44px;
-    min-width: 138px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 9px;
-    background: #0e7490;
-    color: #fff;
-    font-weight: 750;
-    box-shadow: 0 3px 8px rgba(14, 116, 144, .18);
-    transition: transform .18s ease, background .18s ease;
-  }
-
-  .report-toolbar button:hover {
-    background: #0b627a;
-    transform: translateY(-1px);
-  }
-
-  .report-exports {
-    border-top: 1px solid #edf1f5;
-    margin-top: 18px;
-    padding-top: 15px;
-  }
-
-  .report-exports .export-heading {
-    margin: 0;
-  }
-
-  .report-export-links { gap: 8px; }
-
-  .report-export-links .btn {
-    min-height: 37px;
-    padding: 0 13px;
-    border: 1px solid #dce4ee;
-    border-radius: 8px;
-    background: #fff;
-    color: #334155;
-    font-size: .82rem;
-    font-weight: 700;
-    transition: background .18s ease, border-color .18s ease;
-  }
-
-  .report-export-links .btn:hover {
-    background: #f1f7fa;
-    border-color: #a9cbd5;
-  }
-
-  /* KPI cards */
-  .grid.g4 {
-    gap: 14px;
-    margin-bottom: 14px;
-  }
-
-  .grid.g4 .card.stat {
-    position: relative;
-    min-width: 0;
-    min-height: 104px;
-    padding: 18px 19px 16px 22px;
-    overflow: hidden;
-    border-radius: 13px;
-  }
-
-  .grid.g4 .card.stat::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 4px;
-    background: #0e7490;
-  }
-
-  .grid.g4 .card.stat:nth-child(4n + 2)::before { background: #2563eb; }
-  .grid.g4 .card.stat:nth-child(4n + 3)::before { background: #d97706; }
-  .grid.g4 .card.stat:nth-child(4n + 4)::before { background: #0f766e; }
-
-  .stat .n,
-  .mini-kpis .n {
-    color: var(--report-ink, #172b4d);
-    font-size: clamp(1.25rem, 1.7vw, 1.65rem);
-    font-weight: 800;
-    line-height: 1.2;
-    letter-spacing: -.035em;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .stat .l,
-  .mini-kpis .l {
-    color: var(--report-muted, #718096);
-    font-size: .78rem;
-    line-height: 1.45;
-    margin-top: 7px;
-  }
-
-  /* Stock-out / inventory panel */
-  .card:has(.mini-kpis) {
-    margin-top: 16px;
-    margin-bottom: 18px;
-  }
-
-  .mini-kpis {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
-    gap: 17px;
-    padding: 3px 0 8px;
-  }
-
-  .mini-kpis .n { font-size: 1.28rem; }
-  .mini-kpis .l { font-size: .74rem; }
-
-  .mute {
-    color: #8290a3;
-    font-size: .82rem;
-    line-height: 1.55;
-  }
-
-  /* Online performance panel */
-  .online-card {
-    margin-top: 18px;
-    border-top: 4px solid #0e7490;
-    padding-top: 19px;
-  }
-
-  .online-card .grid.g2 {
-    gap: 22px;
-    align-items: start;
-  }
-
-  .online-card .grid.g2 > div {
-    min-width: 0;
-  }
-
-  .online-card .mute:first-child {
-    display: block;
-    margin-bottom: 9px;
-    color: #64748b;
-    font-weight: 700;
-  }
-
-  /* Data tables */
-  .scroll {
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 transparent;
-  }
-
-  table {
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 0;
-    color: #334155;
-    font-size: .83rem;
-  }
-
-  th {
-    padding: 10px 9px;
-    background: #f6f8fb;
-    color: #64748b;
-    font-size: .7rem;
-    font-weight: 800;
-    letter-spacing: .045em;
-    text-transform: uppercase;
-    border-top: 1px solid #e8eef5;
-    border-bottom: 1px solid #e1e8f0;
-    white-space: nowrap;
-  }
-
-  th:first-child { border-radius: 7px 0 0 7px; }
-  th:last-child { border-radius: 0 7px 7px 0; }
-
-  td {
-    padding: 10px 9px;
-    border-bottom: 1px solid #edf1f5;
-    vertical-align: middle;
-  }
-
-  tbody tr:last-child td,
-  table tr:last-child td { border-bottom: 0; }
-
-  table tr:hover td {
-    background: #fafcfe;
-  }
-
-  .r { font-variant-numeric: tabular-nums; }
-  .neg { color: #dc2626 !important; }
-
-  /* Breakdown cards */
-  .grid.g2 {
-    gap: 16px;
-    margin-top: 17px;
-    align-items: stretch;
-  }
-
-  .grid.g2 > .card {
-    min-width: 0;
-    padding: 19px 20px;
-  }
-
-  .grid.g2 > .card h2 { margin-bottom: 14px; }
-
-  @media (min-width: 900px) {
-    .grid.g2 {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 760px) {
-    .card { padding: 16px; }
-    .card.noprint { padding: 17px; }
-    .report-toolbar {
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-    .report-toolbar .field:last-child { grid-column: 1 / -1; }
-    .report-toolbar button { width: 100%; }
-    .report-exports { align-items: flex-start; }
-    .report-export-links { width: 100%; }
-    .report-export-links .btn { flex: 1 1 auto; }
-    .grid.g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .grid.g4 .card.stat { min-height: 98px; padding: 15px 13px 13px 17px; }
-    .stat .n { font-size: 1.25rem; }
-    .online-card .grid.g2 { grid-template-columns: 1fr; }
-  }
-
-  @media (max-width: 480px) {
-    h1 { font-size: 1.55rem; }
-    .report-toolbar { grid-template-columns: 1fr; }
-    .report-toolbar .field:last-child { grid-column: auto; }
-    .report-exports { flex-direction: column; }
-    .report-export-links { display: grid; grid-template-columns: 1fr; }
-    .grid.g4 { grid-template-columns: 1fr 1fr; gap: 9px; }
-    .grid.g4 .card.stat { min-height: 91px; }
-    .stat .n { font-size: 1.08rem; }
-    .stat .l { font-size: .7rem; }
-    .mini-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-
-  @media print {
-    body:has(.report-toolbar) { background: #fff; }
-    .card { box-shadow: none; break-inside: avoid; }
-    .card.noprint { display: none !important; }
-  }
-
-</style>
-
-<div class="card noprint">
-  <form method="get" class="report-toolbar">
-    <div class="field">
-      <label for="period">Report type</label>
-      <select name="period" id="period" onchange="sw()">
-        <option value="day" {{ 'selected' if period=='day' }}>Daily</option>
-        <option value="month" {{ 'selected' if period=='month' }}>Monthly</option>
-        <option value="year" {{ 'selected' if period=='year' }}>Yearly</option>
-      </select>
-    </div>
-    <div class="field">
-      <label for="val">Date / month / year</label>
-      <input name="value" id="val" value="{{ value }}" type="{{ {'day':'date','month':'month','year':'number'}[period] }}">
-    </div>
-    <div class="field">
-      <button type="submit">Show Report</button>
-    </div>
+<section class="dcard range-card noprint" aria-label="Report period">
+  <form method="get" class="range-form" id="rform" onsubmit="var b=this.querySelector('.go');b.classList.add('loading');b.textContent='Loading…';">
+    <div class="seg2" role="tablist">{% for key, label in ranges if key != 'custom' %}<a href="{{ url_for('report_page', range=key) }}" class="{{ 'on' if rkey == key }}"{% if rkey == key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</div>
+    <input type="hidden" name="range" value="custom">
+    <label class="rf">Report type<select id="rtype" onchange="repType(this)"><option value="custom">Custom range</option><option value="day">Daily</option><option value="month">Monthly</option><option value="year">Yearly</option></select></label>
+    <label class="rf">From<input type="date" name="from" id="rfrom" value="{{ rfrom }}" required></label>
+    <label class="rf">To<input type="date" name="to" id="rto" value="{{ rto }}" required></label>
+    <button class="obtn go{{ ' primary' if rkey == 'custom' }}">Show report</button>
   </form>
+</section>
 
-  <div class="report-exports">
-    <div class="export-heading">Export report</div>
-    <div class="report-export-links">
-      <a class="btn sec" href="{{ url_for('report_export', period=period, value=value) }}">Excel</a>
-      <a class="btn sec" href="{{ url_for('report_export', period=period, value=value, fmt='csv') }}">CSV (shop orders)</a>
-      <a class="btn sec" href="{{ url_for('report_export', period=period, value=value, fmt='csv_online') }}">CSV (online orders)</a>
-    </div>
+<section class="dcard rgroup"><div class="ghead"><h2>Business performance</h2><span class="dsub">Sales and collections are different: money received can lag behind what was sold.</span></div>
+  <div class="kgrid k4">
+    {{ kpi('Whole business sales', money(s.all_sales), s.all_orders ~ ' orders · shop + online', 'blue', 'sales') }}
+    {{ kpi('Collected', money(s.collected), 'Payments received in period', 'green', 'cash') }}
+    {{ kpi('Outstanding balance', money(s.outstanding), s.outstanding_orders ~ ' unpaid orders · as of today', 'red', 'wallet') }}
+    {{ kpi('Net profit', money(s.net_profit), 'Shop + online profit − expenses − stock lost', 'green', 'trend', s.net_profit < 0, 'Net profit = shop profit + online profit − expenses − stock given away or wasted (personal use is not deducted)') }}
   </div>
-</div>
-<script>function sw(){const p=document.getElementById('period').value,v=document.getElementById('val'),n=new Date(),
- pad=x=>String(x).padStart(2,'0');v.type={day:'date',month:'month',year:'number'}[p];
- v.value=p==='day'?n.getFullYear()+'-'+pad(n.getMonth()+1)+'-'+pad(n.getDate()):p==='month'?n.getFullYear()+'-'+pad(n.getMonth()+1):n.getFullYear();}</script>
-<div class="grid g4">
-  <div class="card stat"><div class="n">₱{{ d.summary.all_sales|money }}</div><div class="l">Whole business sales · {{ d.summary.all_orders }} orders (shop + online)</div></div>
-  <div class="card stat"><div class="n">₱{{ d.summary.sales|money }}</div><div class="l">Walk-in shop sales · {{ d.summary.orders }} orders</div></div>
-  <div class="card stat"><div class="n" style="color:var(--online)">₱{{ d.summary.online_sales|money }}</div><div class="l">Online sales · {{ d.summary.online_orders }} orders</div></div>
-</div>
-<div class="grid g4">
-  <div class="card stat"><div class="n">₱{{ d.summary.collected|money }}</div><div class="l">Collected (payments received)</div></div>
-  <div class="card stat"><div class="n">₱{{ d.summary.cost|money }}</div><div class="l">Material cost</div></div>
-  <div class="card stat"><div class="n">₱{{ d.summary.profit_paid|money }}</div><div class="l">Profit on orders fully paid in period</div></div>
-</div>
-<div class="grid g4">
-  <div class="card stat"><div class="n">₱{{ d.summary.expenses|money }}</div><div class="l">Expenses in period{% if d.summary.expenses_credit %} (₱{{ d.summary.expenses_credit|money }} ink/electricity already charged to orders is not counted twice){% endif %}</div></div>
-  <div class="card stat"><div class="n {{ 'neg' if d.summary.net_profit < 0 }}">₱{{ d.summary.net_profit|money }}</div><div class="l">Net profit (shop + online profit − expenses − stock given away/wasted)</div></div>
-  <div class="card stat"><div class="n">₱{{ d.summary.stock_bought|money }}</div><div class="l">Stock bought (becomes cost when used)</div></div>
-  <div class="card stat"><div class="n">₱{{ d.summary.stock_value|money }}</div><div class="l">Stock value on hand today</div></div>
-</div>
-<div class="card"><h2>Stock out (not sold) — {{ d.label }}</h2>
-  <div class="mini-kpis">{% for r in d.stockout_by_reason %}<div><div class="n">₱{{ r.cost|money }}</div><div class="l">{{ r.label }}{{ '' if r.expense else ' · owner withdrawal, not deducted' }}</div></div>{% endfor %}
-    <div><div class="n {{ 'neg' if d.summary.count_net < 0 }}">₱{{ d.summary.count_net|money }}</div><div class="l">Count corrections, net (info only)</div></div></div>
-  <p class="mute">₱{{ d.summary.stockout_loss|money }} of gifts, samples, waste and damaged stock is deducted from net profit. Personal use is shown separately and is not deducted.</p>
-  {% if d.stockouts %}<div class="scroll"><table><tr><th>ID</th><th>Date</th><th>Reason</th><th>Item</th><th class="r">Qty</th><th class="r">Cost</th><th>Note</th><th>By</th></tr>
-  {% for r in d.stockouts %}<tr><td class="mute nowrap">{{ r.code }}</td><td class="nowrap">{{ r.out_date }}</td><td>{{ r.label }}</td><td>{{ r.item }}</td><td class="r">{{ '%g'|format(r.qty) }} <span class="mute">{{ r.unit }}</span></td><td class="r">{{ r.cost|money }}</td><td class="mute">{{ r.note }}</td><td class="mute">{{ r.staff }}</td></tr>{% endfor %}</table></div>{% endif %}</div>
-{% set o = d.online %}
-<div class="card online-card"><h2>Online sales — {{ d.label }}</h2>
-  <div class="mini-kpis">
-    <div><div class="n">₱{{ o.summary.sales|money }}</div><div class="l">Sales · {{ o.summary.orders }} orders</div></div>
-    <div><div class="n">₱{{ o.summary.collected|money }}</div><div class="l">Collected</div></div>
-    <div><div class="n">₱{{ o.summary.cost|money }}</div><div class="l">Cost</div></div>
-    <div><div class="n">₱{{ o.summary.profit_paid|money }}</div><div class="l">Profit on fully paid</div></div>
-    <div><div class="n">₱{{ o.summary.unpaid|money }}</div><div class="l">Unpaid online (all time)</div></div>
+</section>
+
+<section class="dcard rgroup"><div class="ghead"><h2>Sales breakdown</h2><span class="dsub">Walk-in shop and online shop are reported separately.</span></div>
+  <div class="kgrid k4">
+    {{ kpi('Walk-in sales', money(s.sales), 'Walk-in shop', 'red', 'bag') }}
+    {{ kpi('Online sales', money(s.online_sales), 'Online shop', 'blue', 'globe') }}
+    {{ kpi('Walk-in orders', s.orders, 'Orders in period', 'red', 'hash') }}
+    {{ kpi('Online orders', s.online_orders, 'Orders in period', 'blue', 'hash') }}
   </div>
-  {% if o.summary.need_customer or o.summary.need_cost %}<p class="mute">{{ o.summary.need_customer }} online orders have no customer name yet; {{ o.summary.need_cost }} have no cost entered (profit is overstated until added).</p>{% endif %}
-  <div class="grid g2"><div><div class="mute">{{ o.trend_label }}</div>{{ o.trend_svg|safe }}</div>
-  <div><div class="mute">By platform</div>{{ o.platform_svg|safe or '<p class="mute">No online sales in this period.</p>'|safe }}</div></div>
-  <div class="grid g2" style="margin-top:12px">
-  <div class="scroll"><table><tr><th>Product category</th><th class="r">Qty</th><th class="r">Sales</th></tr>
-  {% for r in o.by_category %}<tr><td>{{ r.category }}</td><td class="r">{{ '%g'|format(r.qty) }}</td><td class="r">{{ r.sales|money }}</td></tr>{% else %}<tr><td colspan="3" class="mute">None.</td></tr>{% endfor %}</table></div>
-  <div class="scroll"><table><tr><th>Top online products</th><th class="r">Qty</th><th class="r">Sales</th></tr>
-  {% for r in o.by_product[:8] %}<tr><td>{{ r.product }}</td><td class="r">{{ '%g'|format(r.qty) }}</td><td class="r">{{ r.sales|money }}</td></tr>{% else %}<tr><td colspan="3" class="mute">None.</td></tr>{% endfor %}</table></div></div>
+</section>
+
+<section class="dcard rgroup"><div class="ghead"><h2>Costs and expenses</h2></div>
+  <div class="kgrid k3">
+    {{ kpi('Material cost', money(s.cost), 'Walk-in shop orders', 'amber', 'box') }}
+    {{ kpi('Expenses', money(s.expenses), ('₱' ~ (s.expenses_credit|money) ~ ' already charged to orders is not counted twice') if s.expenses_credit else 'Recorded in period', 'amber', 'card') }}
+    {{ kpi('Profit on fully paid orders', money(s.profit_paid), 'Walk-in orders fully paid in period', 'green', 'check') }}
+  </div>
+</section>
+
+<section class="dcard rgroup"><div class="ghead"><h2>Inventory and stock</h2></div>
+  <div class="kgrid k3">
+    {{ kpi('Stock value on hand', money(s.stock_value), 'As of today', 'blue', 'box') }}
+    {{ kpi('Stock bought', money(s.stock_bought), 'Becomes cost when used', 'blue', 'cart') }}
+    {{ kpi('Stock out (not sold)', money(s.stockout_loss + s.stockout_personal), '₱' ~ (s.stockout_loss|money) ~ ' deducted from net profit', 'amber', 'out') }}
+  </div>
+</section>
+
+<section class="dcard">
+  <div class="ghead"><h2>Stock out (not sold)</h2><span class="dsub">{{ d.label }}</span></div>
+  <div class="sogrid">{% for r in d.stockout_by_reason %}
+    <div class="so {{ 'ded' if r.expense else 'own' }}"><div class="so-l">{{ r.label }}</div><div class="so-n">₱{{ r.cost|money }}</div>
+      <div class="so-t">{{ 'Deducted from net profit' if r.expense else 'Owner withdrawal · not deducted' }}</div></div>{% endfor %}
+    <div class="so info"><div class="so-l">Count corrections (net)</div><div class="so-n {{ 'neg' if s.count_net < 0 }}">₱{{ s.count_net|money }}</div><div class="so-t">Info only · not deducted</div></div>
+  </div>
+  <p class="dsub so-note">₱{{ s.stockout_loss|money }} of gifts, samples, waste and damaged stock is deducted from net profit. Personal use is shown separately and is not deducted.</p>
+  {% if d.stockouts %}<div class="tscroll wide" tabindex="0" role="region" aria-label="Stock out records"><table><thead><tr><th>ID</th><th>Date</th><th>Reason</th><th>Item</th><th class="r">Qty</th><th class="r">Cost</th><th>Note</th><th>By</th></tr></thead><tbody>
+  {% for r in d.stockouts %}<tr><td class="mute">{{ r.code }}</td><td>{{ r.out_date }}</td><td>{{ r.label }}</td><td>{{ r.item }}</td><td class="r">{{ '%g'|format(r.qty) }} <span class="mute">{{ r.unit }}</span></td><td class="r">{{ r.cost|money }}</td><td class="mute">{{ r.note }}</td><td class="mute">{{ r.staff }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</section>
+
+<section class="dcard online-perf">
+  <div class="ghead"><h2><span class="dot"></span>Online Sales Performance</h2><span class="dsub">{{ d.label }}</span></div>
+  <div class="ostrip">
+    <div><div class="klab">Online sales</div><div class="ov">₱{{ o.summary.sales|money }}</div></div>
+    <div><div class="klab">Online orders</div><div class="ov">{{ o.summary.orders }}</div></div>
+    <div><div class="klab">Collected</div><div class="ov">₱{{ o.summary.collected|money }}</div></div>
+    <div><div class="klab">Cost</div><div class="ov">₱{{ o.summary.cost|money }}</div></div>
+    <div><div class="klab">Profit on fully paid</div><div class="ov">₱{{ o.summary.profit_paid|money }}</div></div>
+    <div><div class="klab">Unpaid online balance</div><div class="ov">₱{{ o.summary.unpaid|money }}</div><div class="ksub">all time</div></div>
+  </div>
+  {% if o.summary.need_cost or o.summary.need_customer %}<div class="dq" role="note">{{ ri('warn') }}<div>
+    {% if o.summary.need_cost %}<div><strong>{{ o.summary.need_cost }}</strong> online order{{ '' if o.summary.need_cost == 1 else 's' }} without a cost entry. Profit is overstated until costs are added.</div>{% endif %}
+    {% if o.summary.need_customer %}<div><strong>{{ o.summary.need_customer }}</strong> online order{{ '' if o.summary.need_customer == 1 else 's' }} without a customer name.</div>{% endif %}</div></div>{% endif %}
+  <div class="ogrid">
+    <div class="opanel"><h3>Online sales by date <span class="dsub">· {{ o.trend_label|replace('Online sales ', '') }}</span></h3>
+      {% if o.trend|sum(attribute=1) %}<div class="ochart">{{ o.trend_svg|safe }}</div>{% else %}<div class="empty">No online sales in this period.</div>{% endif %}</div>
+    <div class="opanel"><h3>Sales by platform</h3>
+      {% if o.platform_pie %}<div class="pie-wrap"><div class="pie-box">{{ o.pie_svg|safe }}</div>
+        <ul class="plegend">{% for r in o.platform_pie %}<li><span class="sw" style="background:{{ r.color }}"></span><span class="pn">{{ r.platform }}</span><span class="pv">₱{{ r.sales|money }}</span><span class="ps">{{ r.orders }} order{{ '' if r.orders == 1 else 's' }} · {{ '%.1f'|format(r.pct) }}%</span></li>{% endfor %}</ul></div>
+      {% else %}<div class="empty">No online sales in this period.</div>{% endif %}</div>
+  </div>
+  <div class="tgrid">
+    <div><h3>Product category breakdown</h3><div class="tscroll" tabindex="0" role="region" aria-label="Online product categories"><table><thead><tr><th>Category</th><th class="r">Qty</th><th class="r">Sales</th></tr></thead><tbody>
+      {% for r in o.by_category %}<tr><td title="{{ r.category }}">{{ r.category }}</td><td class="r">{{ '%g'|format(r.qty) }}</td><td class="r">{{ r.sales|money }}</td></tr>{% else %}<tr class="none"><td colspan="3">No online sales in this period.</td></tr>{% endfor %}</tbody></table></div></div>
+    <div><h3>Top online products</h3><div class="tscroll" tabindex="0" role="region" aria-label="Top online products"><table><thead><tr><th>Product</th><th class="r">Qty</th><th class="r">Sales</th></tr></thead><tbody>
+      {% for r in o.by_product %}<tr><td title="{{ r.product }}">{{ r.product }}</td><td class="r">{{ '%g'|format(r.qty) }}</td><td class="r">{{ r.sales|money }}</td></tr>{% else %}<tr class="none"><td colspan="3">No online sales in this period.</td></tr>{% endfor %}</tbody></table></div></div>
+  </div>
+</section>
+
+<div class="sec-label">Sales and transactions</div>
+<div class="tgrid">
+  <section class="dcard tcard"><h2>By product / service <span class="dsub">walk-in shop</span></h2><div class="tscroll" tabindex="0" role="region" aria-label="By product or service"><table><thead><tr><th>Category</th><th class="r">Qty</th><th class="r">Sales</th><th class="r">Margin</th></tr></thead><tbody>
+    {% for r in d.by_category %}<tr><td title="{{ r.category }}">{{ r.category }}</td><td class="r">{{ '%g'|format(r.qty) }}</td><td class="r">{{ r.sales|money }}</td><td class="r">{{ r.margin|money }}</td></tr>{% else %}<tr class="none"><td colspan="4">No sales in this period.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="dcard tcard"><h2>By payment type</h2><div class="tscroll" tabindex="0" role="region" aria-label="By payment type"><table><thead><tr><th>Method</th><th class="r">Payments</th><th class="r">Amount</th></tr></thead><tbody>
+    {% for r in d.by_method %}<tr><td>{{ PAY_METHODS.get(r.method, r.method) }}</td><td class="r">{{ r.n }}</td><td class="r">{{ r.amount|money }}</td></tr>{% else %}<tr class="none"><td colspan="3">No payments in this period.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="dcard tcard"><h2>By channel</h2><div class="tscroll" tabindex="0" role="region" aria-label="By channel"><table><thead><tr><th>Channel</th><th class="r">Orders</th><th class="r">Sales</th></tr></thead><tbody>
+    {% for r in d.by_channel %}<tr><td>{{ r.channel }}</td><td class="r">{{ r.orders }}</td><td class="r">{{ r.sales|money }}</td></tr>{% else %}<tr class="none"><td colspan="3">No orders in this period.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="dcard tcard"><h2>Top customers</h2><div class="tscroll" tabindex="0" role="region" aria-label="Top customers"><table><thead><tr><th>Customer</th><th class="r">Orders</th><th class="r">Sales</th></tr></thead><tbody>
+    {% for r in d.top_customers %}<tr><td title="{{ r.customer }}">{{ r.customer }}</td><td class="r">{{ r.orders }}</td><td class="r">{{ r.sales|money }}</td></tr>{% else %}<tr class="none"><td colspan="3">No named customers in this period.</td></tr>{% endfor %}</tbody></table></div></section>
 </div>
-<div class="grid g2">
-<div class="card scroll"><h2>By product / service (walk-in shop)</h2><table><tr><th>Category</th><th class="r">Qty</th><th class="r">Sales</th><th class="r">Margin</th></tr>
-{% for r in d.by_category %}<tr><td>{{ r.category }}</td><td class="r">{{ '%g'|format(r.qty) }}</td><td class="r">{{ r.sales|money }}</td><td class="r">{{ r.margin|money }}</td></tr>{% else %}<tr><td colspan="4" class="mute">No sales.</td></tr>{% endfor %}</table></div>
-<div class="card scroll"><h2>By payment type</h2><table><tr><th>Method</th><th class="r">Payments</th><th class="r">Amount</th></tr>
-{% for r in d.by_method %}<tr><td>{{ PAY_METHODS.get(r.method, r.method) }}</td><td class="r">{{ r.n }}</td><td class="r">{{ r.amount|money }}</td></tr>{% else %}<tr><td colspan="3" class="mute">No payments.</td></tr>{% endfor %}</table></div>
-<div class="card scroll"><h2>By staff</h2><table><tr><th>Staff</th><th class="r">Orders</th><th class="r">Sales</th></tr>
-{% for r in d.by_staff %}<tr><td>{{ r.staff }}</td><td class="r">{{ r.orders }}</td><td class="r">{{ r.sales|money }}</td></tr>{% endfor %}</table></div>
-<div class="card scroll"><h2>By channel</h2><table><tr><th>Channel</th><th class="r">Orders</th><th class="r">Sales</th></tr>
-{% for r in d.by_channel %}<tr><td>{{ r.channel }}</td><td class="r">{{ r.orders }}</td><td class="r">{{ r.sales|money }}</td></tr>{% endfor %}</table></div>
-<div class="card scroll"><h2>Top customers</h2><table><tr><th>Customer</th><th class="r">Orders</th><th class="r">Sales</th></tr>
-{% for r in d.top_customers %}<tr><td>{{ r.customer }}</td><td class="r">{{ r.orders }}</td><td class="r">{{ r.sales|money }}</td></tr>{% else %}<tr><td colspan="3" class="mute">No named customers.</td></tr>{% endfor %}</table></div>
-<div class="card scroll"><h2>Expenses by category</h2><table><tr><th>Category</th><th class="r">Entries</th><th class="r">Amount</th></tr>
-{% for r in d.expenses_by_cat %}<tr><td>{{ r.category }}</td><td class="r">{{ r.n }}</td><td class="r">{{ r.amount|money }}</td></tr>{% else %}<tr><td colspan="3" class="mute">No expenses in this period.</td></tr>{% endfor %}</table></div>
-<div class="card scroll"><h2>Inventory used</h2><table><tr><th>Material</th><th class="r">Qty</th><th class="r">Cost</th><th class="r">Orders</th></tr>
-{% for r in d.inventory_used %}<tr><td><span class="mute">{{ r.code }}</span> {{ r.material }}</td><td class="r">{{ '%g'|format(r.qty) }} {{ r.unit }}</td><td class="r">{{ r.cost|money }}</td><td class="r">{{ r.orders }}</td></tr>{% else %}<tr><td colspan="4" class="mute">No materials used in this period.</td></tr>{% endfor %}</table></div>
+
+<div class="sec-label">Costs and inventory</div>
+<div class="tgrid">
+  <section class="dcard tcard"><h2>Expenses by category</h2><div class="tscroll" tabindex="0" role="region" aria-label="Expenses by category"><table><thead><tr><th>Category</th><th class="r">Entries</th><th class="r">Amount</th></tr></thead><tbody>
+    {% for r in d.expenses_by_cat %}<tr><td title="{{ r.category }}">{{ r.category }}</td><td class="r">{{ r.n }}</td><td class="r">{{ r.amount|money }}</td></tr>{% else %}<tr class="none"><td colspan="3">No expenses in this period.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="dcard tcard"><h2>Inventory used</h2><div class="tscroll" tabindex="0" role="region" aria-label="Inventory used"><table><thead><tr><th>Material</th><th class="r">Qty</th><th class="r">Cost</th><th class="r">Orders</th></tr></thead><tbody>
+    {% for r in d.inventory_used %}<tr><td title="{{ r.code }} {{ r.material }}"><span class="mute">{{ r.code }}</span> {{ r.material }}</td><td class="r">{{ '%g'|format(r.qty) }} {{ r.unit }}</td><td class="r">{{ r.cost|money }}</td><td class="r">{{ r.orders }}</td></tr>{% else %}<tr class="none"><td colspan="4">No materials used in this period.</td></tr>{% endfor %}</tbody></table></div></section>
 </div>
-<div class="card scroll"><h2>Machine maintenance{% if d.summary.maintenance_cost %} — ₱{{ d.summary.maintenance_cost|money }} recorded cost{% endif %}</h2><table><tr><th>Date</th><th>Machine</th><th>What</th><th class="r">Cost</th></tr>
-{% for r in d.maintenance_rows %}<tr><td class="nowrap">{{ r.logged_at }}</td><td>{{ r.machine }}</td><td>{{ r.kind }} <span class="mute">{{ r.detail }}</span></td><td class="r">{{ r.cost|money if r.cost else '' }}</td></tr>
-{% else %}<tr><td colspan="4" class="mute">No maintenance recorded in this period.</td></tr>{% endfor %}</table>
-<p class="mute">Shown for reference. Only entries ticked "also record under Expenses" are part of net profit, so ink is not counted twice.</p></div>
-<div class="card scroll"><h2>Unpaid balances (as of today) — ₱{{ d.unpaid|sum(attribute='balance')|money }}</h2>
-<table><tr><th>Order</th><th>Date</th><th>Customer</th><th>Status</th><th class="r">Total</th><th class="r">Balance</th><th class="r">Age (days)</th></tr>
-{% for r in d.unpaid %}<tr><td>{{ r.order_no }}</td><td>{{ r.order_date }}</td><td>{{ r.customer }}</td><td>{{ r.status }}</td><td class="r">{{ r.total|money }}</td><td class="r neg">{{ r.balance|money }}</td><td class="r">{{ r.age_days }}</td></tr>
-{% else %}<tr><td colspan="7" class="mute">Nothing unpaid.</td></tr>{% endfor %}</table></div>
+
+<div class="sec-label">Other records</div>
+<section class="dcard tcard"><h2>Machine maintenance{% if s.maintenance_cost %} <span class="dsub">₱{{ s.maintenance_cost|money }} recorded cost</span>{% endif %}</h2>
+  <div class="tscroll wide" tabindex="0" role="region" aria-label="Machine maintenance"><table><thead><tr><th>Date</th><th>Machine</th><th>What</th><th class="r">Cost</th></tr></thead><tbody>
+  {% for r in d.maintenance_rows %}<tr><td>{{ r.logged_at }}</td><td>{{ r.machine }}</td><td>{{ r.kind }} <span class="mute">{{ r.detail }}</span></td><td class="r">{{ r.cost|money if r.cost else '' }}</td></tr>{% else %}<tr class="none"><td colspan="4">No maintenance recorded in this period.</td></tr>{% endfor %}</tbody></table></div>
+  <p class="dsub so-note">Shown for reference. Only entries ticked “also record under Expenses” are part of net profit, so ink is not counted twice.</p></section>
+<section class="dcard tcard"><h2>Unpaid balances <span class="dsub">as of today · ₱{{ d.unpaid|sum(attribute='balance')|money }} walk-in</span></h2>
+  <div class="tscroll wide" tabindex="0" role="region" aria-label="Unpaid balances"><table><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Status</th><th class="r">Total</th><th class="r">Balance</th><th class="r">Age (days)</th></tr></thead><tbody>
+  {% for r in d.unpaid %}<tr><td>{{ r.order_no }}</td><td>{{ r.order_date }}</td><td>{{ r.customer }}</td><td>{{ r.status }}</td><td class="r">{{ r.total|money }}</td><td class="r neg">{{ r.balance|money }}</td><td class="r">{{ r.age_days }}</td></tr>{% else %}<tr class="none"><td colspan="7">Nothing unpaid.</td></tr>{% endfor %}</tbody></table></div></section>
+</div>
+<script>
+function repType(sel){var t=new Date(),y=t.getFullYear(),m=t.getMonth(),v=sel.value,a,b;
+  var p=function(x){return String(x).padStart(2,'0')},f=function(d){return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
+  if(v==='day'){a=b=t}else if(v==='month'){a=new Date(y,m,1);b=new Date(y,m+1,0)}else if(v==='year'){a=new Date(y,0,1);b=new Date(y,11,31)}else return;
+  document.getElementById('rfrom').value=f(a);document.getElementById('rto').value=f(b);}
+(function(){var x=document.getElementById('xmenu');if(!x)return;
+  document.addEventListener('click',function(e){if(x.open&&!x.contains(e.target))x.open=false});
+  x.addEventListener('keydown',function(e){if(e.key==='Escape'&&x.open){x.open=false;x.querySelector('summary').focus()}});
+  x.querySelectorAll('a').forEach(function(a){a.addEventListener('click',function(){setTimeout(function(){x.open=false},150)})});})();
+</script>
 {% endblock %}

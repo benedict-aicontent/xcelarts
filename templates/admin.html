@@ -1,36 +1,45 @@
 {% extends "base.html" %}{% block title %}Admin{% endblock %}
-{% block content %}
-<h1>Admin</h1>
-<div class="grid g2">
-<form method="post" class="card"><h2>Business settings</h2>
+{% block content %}<div class="sk adm">
+{% from "_ui.html" import ic, head with context %}
+{% call head('Admin', 'Manage business settings, backups, imports, and users.') %}<div class="pg-actions noprint"><a class="obtn" href="{{ url_for('appearance_page') }}">{{ ic('layers') }}Appearance</a></div>{% endcall %}
+<div class="adm-grid">
+<form method="post" class="card adm-sec adm-main"><h2><span class="aico">{{ ic('layers') }}</span>Business settings</h2>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Business name</label><input name="business_name" value="{{ s.business_name }}" style="width:100%">
-  <label>Address</label><input name="business_address" value="{{ s.business_address }}" style="width:100%">
-  <label>Contact</label><input name="business_contact" value="{{ s.business_contact }}" style="width:100%">
-  <label>TIN (printed on receipts)</label><input name="business_tin" value="{{ s.business_tin }}" style="width:100%">
-  <div class="row"><div><label>Down payment before production (%)</label><input name="down_payment_pct" value="{{ s.down_payment_pct }}"></div>
-    <div><label>Tithes rate (% of profit)</label><input name="tithes_rate" value="{{ s.tithes_rate }}"></div></div>
-  <div class="row"><div><label>Staff stock-count limit (₱ per material; bigger differences need an admin)</label><input name="count_limit" value="{{ s.count_limit }}"></div></div>
-  <label><input type="checkbox" name="tithes_enabled" {{ 'checked' if s.tithes_enabled == '1' }}> Enable tithes report &amp; first-Saturday reminder</label>
-  <div class="row"><div><label>Backup folder (blank = data/backups)</label><input name="backup_dir" value="{{ s.backup_dir }}" placeholder="e.g. D:\Backups\XcelArts"></div>
-    <div><label>Keep last N backups</label><input name="keep_backups" value="{{ s.keep_backups }}"></div></div>
-  <p><button>Save settings</button></p></form>
-<div>
-<div class="card"><h2>Backup</h2><p class="mute">A backup runs automatically every day while the server is running. Folder: {{ bdir }}</p>
-  <form method="post" action="{{ url_for('backup_now') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Back up now</button></form>
-  {% for b in backups %}<div class="mute">{{ b }}</div>{% endfor %}</div>
-<div class="card"><h2>Bulk import</h2><p class="mute">Upload your Excel or CSV files here. Each page has a template to download and a "Check only" option, and nothing is saved if a row has a problem. Upload in this order when starting fresh:</p>
-  <div class="actions"><a class="btn" href="{{ url_for('bulk_import', kind='inventory') }}">1. Inventory</a><a class="btn" href="{{ url_for('bulk_import', kind='expenses') }}">2. Expenses</a><a class="btn" href="{{ url_for('bulk_import', kind='orders') }}">3. Walk-in orders</a><a class="btn" href="{{ url_for('bulk_import', kind='online_orders') }}">4. Online orders</a></div></div>
+  <div class="adm-grp"><div class="adm-gh">Business information</div>
+    <div class="adm-fields">
+    <div class="full"><label>Business name</label><input name="business_name" value="{{ s.business_name }}" style="width:100%"></div>
+    <div class="full"><label>Address</label><input name="business_address" value="{{ s.business_address }}" style="width:100%"></div>
+    <div><label>Contact</label><input name="business_contact" value="{{ s.business_contact }}" style="width:100%"></div>
+    <div><label>TIN (printed on receipts)</label><input name="business_tin" value="{{ s.business_tin }}" style="width:100%"></div></div></div>
+  <div class="adm-grp"><div class="adm-gh">Financial configuration</div>
+    <div class="adm-fields">
+    <div><label>Down payment before production (%)</label><input name="down_payment_pct" value="{{ s.down_payment_pct }}"></div>
+    <div><label>Tithes rate (% of profit)</label><input name="tithes_rate" value="{{ s.tithes_rate }}"></div>
+    <div class="full"><label>Staff stock-count limit (₱ per material; bigger differences need an admin)</label><input name="count_limit" value="{{ s.count_limit }}"></div></div></div>
+  <div class="adm-grp"><div class="adm-gh">System configuration</div>
+    <label class="adm-chk"><input type="checkbox" name="tithes_enabled" {{ 'checked' if s.tithes_enabled == '1' }}> Enable tithes report &amp; first-Saturday reminder</label>
+    <div class="adm-fields">
+    <div><label>Backup folder (blank = data/backups)</label><input name="backup_dir" value="{{ s.backup_dir }}" placeholder="e.g. D:\Backups\XcelArts"></div>
+    <div><label>Keep last N backups</label><input name="keep_backups" value="{{ s.keep_backups }}"></div></div></div>
+  <div class="adm-save"><button class="obtn primary">Save settings</button></div></form>
+<div class="adm-stack">
+<div class="card adm-sec"><h2><span class="aico green">{{ ic('layers') }}</span>Backup</h2>
+  <div class="adm-info">A backup runs automatically every day while the server is running. Folder: <span class="adm-mono">{{ bdir }}</span></div>
+  <form method="post" action="{{ url_for('backup_now') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="obtn primary">Back up now</button></form>
+  <div class="adm-blist" tabindex="0" aria-label="Backup files">{% for b in backups %}<div class="adm-mono">{{ b }}</div>{% else %}<div class="mute">No backups yet.</div>{% endfor %}</div></div>
+<div class="card adm-sec"><h2><span class="aico blue">{{ ic('file') }}</span>Bulk import</h2><p class="adm-note">Upload your Excel or CSV files here. Each page has a template to download and a "Check only" option, and nothing is saved if a row has a problem. Upload in this order when starting fresh:</p>
+  <div class="adm-imp"><a class="obtn" href="{{ url_for('bulk_import', kind='inventory') }}">{{ ic('file') }}1. Inventory</a><a class="obtn" href="{{ url_for('bulk_import', kind='expenses') }}">{{ ic('file') }}2. Expenses</a><a class="obtn" href="{{ url_for('bulk_import', kind='orders') }}">{{ ic('file') }}3. Walk-in orders</a><a class="obtn" href="{{ url_for('bulk_import', kind='online_orders') }}">{{ ic('file') }}4. Online orders</a></div></div>
 </div></div>
-<div class="card scroll"><h2>Users</h2><table><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>Actions</th></tr>
-{% for u in users %}<tr><td>{{ u.username }}</td><td>{{ u.name }}</td><td>{{ u.role }}</td><td>{{ 'Active' if u.active else 'Disabled' }}</td><td>
+<div class="card scroll adm-sec"><h2><span class="aico">{{ ic('check') }}</span>Users</h2><table><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+{% for u in users %}<tr><td><b>{{ u.username }}</b></td><td>{{ u.name }}</td><td><span class="badge-st role {{ u.role }}">{{ u.role|capitalize }}</span></td><td><span class="badge-st {{ '' if u.active else 'off' }}">{{ 'Active' if u.active else 'Disabled' }}</span></td><td>
 <form method="post" action="{{ url_for('user_update', uid=u.id) }}" class="actions"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<input name="password" placeholder="New password" style="width:140px"><button name="action" value="reset" class="sec">Reset password</button>
-{% if u.id != user.id %}<button name="action" value="toggle" class="sec">{{ 'Disable' if u.active else 'Enable' }}</button>{% endif %}</form></td></tr>{% endfor %}</table>
-<h2 style="margin-top:16px">Add user</h2>
-<form method="post" action="{{ url_for('user_new') }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input name="password" placeholder="New password" style="width:150px"><button name="action" value="reset" class="obtn sm">Reset password</button>
+{% if u.id != user.id %}<button name="action" value="toggle" class="obtn sm">{{ 'Disable' if u.active else 'Enable' }}</button>{% endif %}</form></td></tr>{% endfor %}</table></div>
+<div class="card adm-sec"><h2><span class="aico">{{ ic('file') }}</span>Add user</h2>
+<form method="post" action="{{ url_for('user_new') }}" class="adm-user-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <div><label>Username</label><input name="username" required></div><div><label>Name</label><input name="name" required></div>
 <div><label>Temporary password</label><input name="password" required></div>
 <div><label>Role</label><select name="role"><option value="staff">Staff</option><option value="admin">Admin</option></select></div>
-<div style="flex:0"><button>Add</button></div></form></div>
+<div><button class="obtn primary">Add user</button></div></form></div>
+</div>
 {% endblock %}

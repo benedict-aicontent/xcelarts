@@ -1,0 +1,90 @@
+{% extends "base.html" %}{% block title %}Sales by category{% endblock %}
+{% from "_ui.html" import ic, export_menu, menu_js with context %}
+{% block content %}
+{% set qs = {'range': 'custom', 'from': rfrom, 'to': rto, 'src': sel, 'cat': cat, 'product': pid} %}
+<div class="dash cs">
+<div class="pg-head">
+  <div><h1>Sales by category</h1><div class="dsub">Reporting period: <strong>{{ label }}</strong> · quantity, sales, cost and profit per category and product</div></div>
+  <div class="pg-actions noprint">
+    <a class="obtn" href="{{ url_for('report_page', range='custom', **{'from': rfrom, 'to': rto}) }}">{{ ic('layers') }}Back to Reports</a>
+    <details class="xmenu xmenu-x"><summary class="obtn primary" aria-haspopup="menu">{{ ic('file') }}Export{{ ic('chev') }}</summary>
+      <div class="xlist" role="menu" aria-label="Export options">
+        <a role="menuitem" href="{{ url_for('report_categories_export', **qs) }}">{{ ic('file') }}<span>Export Excel</span></a>
+        <a role="menuitem" href="{{ url_for('report_categories_export', fmt='csv', **qs) }}">{{ ic('file') }}<span>Export CSV</span></a>
+      </div></details>
+  </div>
+</div>
+
+<section class="dcard range-card noprint" aria-label="Filters">
+  <form method="get" class="range-form cs-form" id="csform">
+    <div class="cs-grp"><div class="seg2" role="tablist">{% for key, lab in ranges if key != 'custom' %}<a href="{{ url_for('report_categories', range=key, src=sel, cat=cat, product=pid) }}" class="{{ 'on' if rkey == key }}"{% if rkey == key %} aria-current="true"{% endif %}>{{ lab }}</a>{% endfor %}</div></div>
+    <input type="hidden" name="range" value="custom">
+    <div class="cs-grp"><label class="rf">From<input type="date" name="from" value="{{ rfrom }}" required></label>
+    <label class="rf">To<input type="date" name="to" value="{{ rto }}" required></label></div>
+    <div class="cs-grp"><div class="rf cs-src"><span>Source</span><div><label class="cs-chk"><input type="checkbox" name="src" value="w" {{ 'checked' if 'w' in sel }}> Walk-in</label><label class="cs-chk"><input type="checkbox" name="src" value="o" {{ 'checked' if 'o' in sel }}> Online</label></div></div></div>
+    <div class="cs-grp"><label class="rf">Category<select name="cat" id="cs-cat"><option value="">All categories</option></select></label>
+    <label class="rf">Product<select name="product" id="cs-prod"><option value="">All products</option></select></label></div>
+    <div class="cs-grp cs-act"><button class="obtn primary go">Show</button>
+    <a class="obtn" href="{{ url_for('report_categories') }}">Reset</a></div>
+  </form>
+</section>
+
+{% for s in sections %}
+<section class="dcard cs-sec" data-src="{{ s.src }}">
+  <div class="ghead"><h2>{{ s.label }} sales</h2><span class="dsub">{{ 'Walk-in shop orders' if s.src == 'w' else 'Online shop orders' }} · Cancelled{{ ' and Quotation' if s.src == 'w' }} orders are not counted</span></div>
+  <div class="cs-over"><h3 class="cs-h">Sales performance overview</h3>
+  <div class="cs-kpis">
+    <div class="cs-k main"><span>Total sales</span><b>₱{{ s.total.sales|money }}</b><em>{{ s.label }} · {{ '{:,}'.format(s.total.orders) }} order{{ '' if s.total.orders == 1 else 's' }}</em></div>
+    <div class="cs-k"><span>Cost</span><b>₱{{ s.total.cost|money }}</b></div>
+    <div class="cs-k g"><span>Profit</span><b class="{{ 'neg' if s.total.profit < 0 else ('pos' if s.total.profit > 0) }}">₱{{ s.total.profit|money }}</b></div>
+    <div class="cs-k"><span>Qty sold</span><b>{{ '{:,.0f}'.format(s.total.qty) if s.total.qty == s.total.qty|round else '{:,.2f}'.format(s.total.qty) }}</b></div>
+    <div class="cs-k"><span>Orders</span><b>{{ '{:,}'.format(s.total.orders) }}</b></div>
+  </div></div>
+  {% if s.cats %}
+  <div class="cs-chart"><h3 class="cs-h">Top categories by sales</h3><p class="dsub">The best-selling categories in this period; the highest is shown in red.</p>{{ s.chart|safe }}</div>
+  <h3 class="cs-h cs-h2">Category and product performance</h3>
+  <div class="cs-bar"><span class="dsub">Click a category to show its products.</span><button type="button" class="obtn sm" data-foldall>Expand all</button></div>
+  <div class="cs-wrap" tabindex="0" aria-label="{{ s.label }} sales by category and product">
+  <table class="cs-t">
+    <thead><tr><th>Category / Product</th><th class="r">Orders</th><th class="r">Qty</th><th class="r">Sales</th><th class="r">Cost</th><th class="r">Profit</th></tr></thead>
+    {% for c in s.cats %}
+    <tbody class="cs-g{{ '' if (cat or pid) else ' closed' }}">
+      <tr class="cs-cat"><td><button type="button" class="cs-fold" data-fold aria-expanded="{{ 'true' if (cat or pid) else 'false' }}">{{ ic('chev') }}<span class="cs-nm">{{ c.name }}</span><span class="cs-n">{{ c.products|length }}</span></button>
+        <a class="cs-go" href="{{ url_for('orders' if s.src == 'w' else 'online_orders', category=c.name, frm=rfrom, to=rto, valid=1) }}">orders →</a></td>
+        <td class="r">{{ c.orders }}</td><td class="r">{{ '%g'|format(c.qty|round(2)) }}</td><td class="r">{{ c.sales|money }}</td><td class="r">{{ c.cost|money }}</td><td class="r {{ 'neg' if c.profit < 0 else ('pos' if c.profit > 0) }}"><b>{{ c.profit|money }}</b></td></tr>
+      {% for p in c.products %}<tr class="cs-prod"><td><a href="{{ url_for('orders' if s.src == 'w' else 'online_orders', product=(p.pid or 0), frm=rfrom, to=rto, valid=1) }}">{{ p.product }}</a></td>
+        <td class="r">{{ p.orders }}</td><td class="r">{{ '%g'|format(p.qty|round(2)) }}</td><td class="r">{{ p.sales|money }}</td><td class="r">{{ p.cost|money }}</td><td class="r {{ 'neg' if p.profit < 0 else ('pos' if p.profit > 0) }}">{{ p.profit|money }}</td></tr>{% endfor %}
+    </tbody>{% endfor %}
+    <tfoot><tr><td>Total</td><td class="r">{{ s.total.orders }}</td><td class="r">{{ '%g'|format(s.total.qty|round(2)) }}</td><td class="r">{{ s.total.sales|money }}</td><td class="r">{{ s.total.cost|money }}</td><td class="r">{{ s.total.profit|money }}</td></tr></tfoot>
+  </table></div>
+  {% else %}<div class="empty cs-empty">No {{ s.label|lower }} sales match these filters.</div>{% endif %}
+</section>
+{% endfor %}
+<p class="dsub cs-note">Sales are the item line totals before any order-level discount, so they can be slightly higher than the Reports page. Items typed without a product are listed under “Uncategorized” so you can fix them later. Cost is the order’s full cost (materials used + extra costs); an order’s materials are shared across its items by amount. Orders with no cost entered yet show ₱0 cost.</p>
+</div>
+{{ menu_js() }}
+<script>
+(function(){
+var CAT={{ catalog|tojson }},UN={{ UNCAT|tojson }},selCat={{ cat|tojson }},selPid={{ pid|tojson }};
+var form=document.getElementById('csform'),cs=document.getElementById('cs-cat'),ps=document.getElementById('cs-prod');
+function srcs(){return Array.prototype.map.call(form.querySelectorAll('[name=src]:checked'),function(x){return x.value})}
+function opt(v,t,sel){var o=document.createElement('option');o.value=v;o.textContent=t;if(sel)o.selected=true;return o}
+function build(keepCat){var S=srcs();if(!S.length)S=['w','o'];var both=S.length>1,names=[],cur=keepCat===undefined?cs.value:keepCat;
+  S.forEach(function(s){CAT[s].forEach(function(c){if(names.indexOf(c.name)<0)names.push(c.name)})});
+  cs.innerHTML='';cs.appendChild(opt('','All categories'));names.forEach(function(n){cs.appendChild(opt(n,n,n===cur))});cs.appendChild(opt(UN,UN,cur===UN));
+  if(cur&&cs.value!==cur)cur='';
+  var pv=ps.value||selPid;ps.innerHTML='';ps.appendChild(opt('','All products'));
+  S.forEach(function(s){var pre=both?(s==='w'?'Walk-in · ':'Online · '):'';
+    CAT[s].forEach(function(c){if(cur&&c.name!==cur)return;c.products.forEach(function(p){var v=s+':'+p.id;ps.appendChild(opt(v,pre+p.name,v===pv))})});
+    if(!cur||cur===UN){var v=s+':0';ps.appendChild(opt(v,pre+'Uncategorized (no product)',v===pv))}});
+  selPid='';}
+form.querySelectorAll('[name=src]').forEach(function(c){c.addEventListener('change',function(){selPid='';ps.value='';build()})});
+cs.addEventListener('change',function(){ps.value='';selPid='';build()});
+build(selCat);
+// expand / collapse
+function setG(g,open){g.classList.toggle('closed',!open);var b=g.querySelector('[data-fold]');if(b)b.setAttribute('aria-expanded',open?'true':'false')}
+document.addEventListener('click',function(e){var b=e.target.closest('[data-fold]');if(b){var g=b.closest('.cs-g');setG(g,g.classList.contains('closed'));return}
+  var a=e.target.closest('[data-foldall]');if(a){var sec=a.closest('.cs-sec'),open=a.textContent.trim()==='Expand all';sec.querySelectorAll('.cs-g').forEach(function(g){setG(g,open)});a.textContent=open?'Collapse all':'Expand all'}});
+})();
+</script>
+{% endblock %}

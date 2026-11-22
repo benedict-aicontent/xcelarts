@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% block title %}{{ m.name }}{% endblock %}
-{% block content %}
+{% block content %}<div class="sk">
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
 {% set admin = user.role == 'admin' %}
-<h1>{{ m.name }} <span class="mute" style="font-size:.6em">{{ m.code }} · {{ m.kind }}</span> <span class="pill">{{ m.status }}</span></h1>
+{% call head(m.name, m.code ~ ' · ' ~ m.kind) %}<div class="pg-actions"><span class="badge-st {{ 'bad' if m.status == 'Under repair' else 'warn' if m.status == 'Needs attention' else 'off' if m.status == 'Retired' }}">{{ m.status }}</span></div>{% endcall %}
 <div class="grid g4">
   <div class="card stat"><div class="n">{{ '{:,.0f}'.format(counter) if counter else '—' }}</div><div class="l">Latest page counter</div></div>
   <div class="card stat"><div class="n">{{ logs|length }}</div><div class="l">Entries in the log</div></div>
@@ -69,4 +70,4 @@
   <form method="post" action="{{ url_for('log_delete', lid=l.id) }}" onsubmit="return confirm('Delete this entry?')" style="margin-top:6px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger mini">Delete entry</button></form>
 </td></tr>{% endif %}
 {% else %}<tr><td colspan="9" class="mute">Nothing recorded yet.</td></tr>{% endfor %}</table></div>
-{% endblock %}
+</div>{% endblock %}

@@ -1,18 +1,17 @@
 {% extends "base.html" %}{% block title %}Suppliers{% endblock %}
-{% block content %}
+{% block content %}<div class="sk">
 {% from "_export.html" import export_btns with context %}
-<h1>Suppliers</h1>
-<p class="actions">{{ export_btns("suppliers") }}</p>
-<p><a class="btn sec" href="{{ url_for('inventory_page') }}">← Inventory</a></p>
-<form method="post" class="card row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div style="flex:2"><label>New supplier / store</label><input name="name" required></div>
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
+{% call head('Suppliers', 'Stores and sellers you buy materials from.') %}<div class="pg-actions noprint"><a class="obtn" href="{{ url_for('inventory_page') }}">← Inventory</a>{{ export_menu("suppliers") }}</div>{% endcall %}
+<form method="post" class="card row"><div class="fhead" style="flex:1 1 100%;margin:0">{{ ic('plus') }}Add supplier</div><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div style="flex:2"><label>Supplier / store</label><input name="name" required></div>
   <div style="flex:2"><label>Contact</label><input name="contact" placeholder="phone, Shopee/Lazada shop link…"></div>
   <div style="flex:2"><label>Notes</label><input name="notes"></div><div style="flex:0"><button>Add</button></div></form>
-<div class="card scroll"><table><tr><th>Supplier</th><th>Contact</th><th class="r">Purchases</th><th class="r">Total bought</th><th></th></tr>
+<div class="card scroll"><table><thead><tr><th>Supplier</th><th>Contact</th><th class="r">Purchases</th><th class="r">Total bought</th><th></th></tr></thead><tbody>
 {% for s in rows %}<tr class="{{ 'mute' if not s.active }}"><td>{{ s.name }}</td><td>{{ s.contact or '' }}</td><td class="r">{{ s.batches }}</td><td class="r">{{ s.spent|money }}</td>
 <td><details><summary>Edit</summary><form method="post" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ s.id }}">
   <div><input name="name" value="{{ s.name }}" required></div><div><input name="contact" value="{{ s.contact or '' }}" placeholder="Contact"></div>
   <div><input name="notes" value="{{ s.notes or '' }}" placeholder="Notes"></div>
   <div style="flex:0"><label><input type="checkbox" name="active" {{ 'checked' if s.active }}> Active</label></div><div style="flex:0"><button class="sec">Save</button></div></form></details></td></tr>
-{% else %}<tr><td colspan="5" class="mute">No suppliers yet — they are created automatically when you record a purchase.</td></tr>{% endfor %}</table></div>
-{% endblock %}
+{% else %}<tr><td colspan="5" class="mute">No suppliers yet — they are created automatically when you record a purchase.</td></tr>{% endfor %}</tbody></table></div>
+</div>{{ menu_js() }}{% endblock %}

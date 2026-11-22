@@ -1,17 +1,18 @@
 {% extends "base.html" %}{% block title %}Online customers{% endblock %}
-{% block content %}
-{% from "_export.html" import export_btns with context %}
-<h1>Online customers</h1>
-<p class="actions">{{ export_btns("online_customers") }}</p>
-<form class="actions card" method="get"><input name="q" value="{{ q }}" placeholder="Search name, phone or ID" style="flex:1"><button class="sec">Search</button></form>
-<form method="post" action="{{ url_for('online_customer_new') }}" class="card row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div style="flex:2"><label>Add customer</label><input name="name" placeholder="Username or name" required></div>
+{% block content %}<div class="sk">
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
+{% call head('Online customers', 'Buyers from Shopee, Lazada, TikTok and other platforms.') %}<div class="pg-actions noprint">{{ export_menu("online_customers") }}</div>{% endcall %}
+<form class="card sk-tools noprint" method="get" role="search"><label class="sk-search">{{ ic('search') }}<input name="q" value="{{ q }}" placeholder="Search name, phone or ID" aria-label="Search online customers"></label>
+  <button class="obtn">Search</button><span class="dsub">{{ rows|length }} customer{{ '' if rows|length == 1 else 's' }}</span></form>
+<details class="card noprint"{{ ' open' if not rows else '' }}><summary class="fhead">{{ ic('plus') }}Add customer</summary>
+<form method="post" action="{{ url_for('online_customer_new') }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div style="flex:2"><label>Name</label><input name="name" placeholder="Username or name" required></div>
   <div><label>Platform</label><select name="platform"><option value="">—</option>{% for s in ['Shopee','Lazada','TikTok','Facebook','Other'] %}<option>{{ s }}</option>{% endfor %}</select></div>
-  <div><label>Phone</label><input name="phone"></div><div style="flex:0"><button>Add</button></div></form>
+  <div><label>Phone</label><input name="phone"></div><div style="flex:0"><button>Add</button></div></form></details>
 <div class="card scroll"><table>
-<tr><th>ID</th><th>Name</th><th>Platform</th><th class="r">Orders</th><th class="r">Sales</th><th class="r">Unpaid</th></tr>
-{% for c in rows %}<tr><td class="mute">{{ c.code }}</td><td><a href="{{ url_for('online_customer', cid=c.id) }}">{{ c.name }}</a>{% if c.is_placeholder %} <span class="pill">shared until names are added</span>{% endif %}</td>
-<td>{{ c.platform or '' }}</td><td class="r">{{ c.orders }}</td><td class="r">{{ c.sales|money }}</td><td class="r {{ 'neg' if c.balance > 0.009 }}">{{ c.balance|money }}</td></tr>
+<thead><tr><th>ID</th><th>Name</th><th>Platform</th><th class="r">Orders</th><th class="r">Sales</th><th class="r">Unpaid</th></tr></thead><tbody>
+{% for c in rows %}<tr><td class="mute">{{ c.code }}</td><td><a class="nm" href="{{ url_for('online_customer', cid=c.id) }}">{{ c.name }}</a>{% if c.is_placeholder %} <span class="badge-st warn">shared until names are added</span>{% endif %}</td>
+<td>{{ c.platform or '' }}</td><td class="r">{{ c.orders }}</td><td class="r">{{ c.sales|money }}</td><td class="r">{% if c.balance > 0.009 %}<span class="badge-st warn">₱{{ c.balance|money }}</span>{% else %}<span class="mute">{{ c.balance|money }}</span>{% endif %}</td></tr>
 {% else %}<tr><td colspan="6" class="mute">No customers found.</td></tr>{% endfor %}
-</table></div>
-{% endblock %}
+</tbody></table></div>
+</div>{{ menu_js() }}{% endblock %}

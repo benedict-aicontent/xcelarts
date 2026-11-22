@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% block title %}{{ m.name }}{% endblock %}
-{% block content %}
+{% block content %}<div class="sk">
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
 {% set admin = user.role == 'admin' %}
-<h1>{{ m.name }} <span class="mute" style="font-size:.6em">ID {{ m.code }}</span> {% if not m.active %}<span class="pill">hidden</span>{% endif %}</h1>
+{% call head(m.name, 'ID ' ~ m.code) %}{% if not m.active %}<div class="pg-actions"><span class="badge-st off">hidden</span></div>{% endif %}{% endcall %}
 <div class="grid g4">
   <div class="card stat"><div class="n {{ 'neg' if on_hand < 0 or (m.reorder_level and on_hand <= m.reorder_level) }}">{{ '%g'|format(on_hand) }} {{ m.unit }}</div><div class="l">On hand{% if m.reorder_level %} · warn at {{ '%g'|format(m.reorder_level) }}{% endif %}</div></div>
   <div class="card stat"><div class="n">{{ '%g'|format(used_30) }} {{ m.unit }}</div><div class="l">Used in the last 30 days</div></div>
@@ -60,4 +61,4 @@
 <td>{% if x.oid %}<a href="{{ url_for('order_detail', oid=x.oid) }}">{{ x.order_no }}</a>{% elif x.online_order_id %}<a href="{{ url_for('online_order_detail', oid=x.online_order_id) }}">{{ x.online_no }}</a>{% endif %}</td>
 <td class="r">{{ '%+g'|format(x.qty if x.kind == 'adjust' else -x.qty) }}</td>{% if admin %}<td class="r">{{ x.amount|money }}</td>{% endif %}<td>{{ x.note or '' }}</td></tr>
 {% else %}<tr><td colspan="6" class="mute">Nothing used yet.</td></tr>{% endfor %}</table></div>
-{% endblock %}
+</div>{% endblock %}

@@ -141,3 +141,66 @@ BIR invoice format, price calculator, audit-log viewer, Windows installer.
 
 ## Windows blocks a package ("Application Control policy has blocked this file")
 The app only needs three packages (Flask, openpyxl, waitress) and no compiled libraries such as pandas, numpy or Pillow, so it starts on PCs with strict security policies. If you ran an older version, delete the `venv` folder once so only the needed packages are installed, then start `run.bat` again.
+
+## Phase 3.12 – Tithes page: ranges and pending-only
+- Tithes now has **From month / To month** (any number of months), quick picks (Last month, this year, last year, year to last month) and an **Only still to set aside** checkbox.
+- Summary cards always cover the whole period; the checkbox only trims the table. "Mark ALL" marks every order currently listed. Excel export follows the same period and filter.
+
+## Phase 3.13 – Inventory page controls redesign
+- Inventory header: primary **New Material** button, outline Stock Count / Bulk Import / Stock Out / Suppliers, one **Export** dropdown (Excel, CSV), Lucide-style outline icons.
+- Segmented filter (In Stock green, Low Stock amber, Negative Stock red, All) with counts; search panel with icon, Search button and a **Total Stock Value** metric. Styles are scoped to `.inv` in `static/style.css`; Inter is used when installed, otherwise the system font.
+
+## Phase 3.14 – Sidebar redesign
+- 250px sidebar, 76px logo header (uses `static/logo.png` if present, otherwise a charcoal/red initial mark + business name), groups GENERAL / ONLINE SHOP / SHOP FLOOR / BUSINESS / SYSTEM (Admin under System), red active state with left indicator, hover accents, Logout pinned at the bottom.
+- **Collapse** button (icon-only mode, remembered in the browser); on phones the menu is a slide-out drawer (Esc or tap outside closes it).
+- Badges: open walk-in orders, open online orders (Confirmed/In Production/Ready), stock alerts (low + negative), machines with maintenance due. Counts refresh every 20 seconds.
+- All styling is in the "Sidebar navigation" block at the end of `static/style.css`.
+
+## Phase 3.15 – Orders / Online orders redesign
+- Both pages: Manrope-first typography (falls back to Inter/system font if Manrope isn't installed), four live summary cards (Total Orders, Released, Unpaid, Needs Cost — calculated from the current filters; Needs Cost is admin-only), filter card, icon action buttons, tinted table with status badges. Styles are scoped to `.pg` in `static/style.css`; shared pieces are in `templates/_ord_ui.html`.
+
+## Phase 3.16 - Dashboard redesign
+- New `dashboard.py` data layer: KPIs (Sales Today, Collected Today, Outstanding, Active Production), channel order-count series, Action Center, recent orders.
+- KPIs combine walk-in and online orders; the split is shown on each card. Production counts are by status, so nothing is double-counted.
+- Channel charts count orders per day. Walk-in = counter orders with channel Walk-in; Online = online orders plus counter orders tagged with another channel. Ranges: Today / 7 / 30 days / This month / Custom (max 365 days).
+- Action Center: one list sorted urgent first (payments, production/pickup, inventory, maintenance, data); resolved alerts hidden; all-clear state when empty.
+- Tithes banner removed from the dashboard (Tithes page unchanged).
+
+## Phase 3.17 - Reports page redesign
+- Period is now a From/To range (presets Today / 7 / 30 days / This month, plus Custom and a Daily/Monthly/Yearly helper). Old `?period=&value=` links still work. The range drives every figure and every export.
+- One "Export Report" dropdown: Excel, CSV shop orders, CSV online orders (all use the selected range).
+- KPIs grouped: Business performance, Sales breakdown, Costs and expenses, Inventory and stock. Calculations are unchanged; Outstanding balance (walk-in + online unpaid, as of today) and Stock out total are display-only additions.
+- Online Sales Performance card: KPI strip, daily/monthly histogram, pie by platform, data-quality notice, category and top-product tables.
+- Every report table shows 3 rows with a sticky header and its own scrollbar; all rows remain reachable. "By staff" is no longer shown (data untouched).
+- Machine maintenance and Unpaid balances stay at the bottom as reference tables.
+
+## Phase 3.18 - Products & Online products redesign
+- New list UI (shared `templates/_pm.html`, CSS scoped to `.pm`): category cards with icon, product count, A-Z and collapse; product rows with drag handle, arrows, name/description, unit badge, bold price, notes and an Edit icon.
+- One Export dropdown (Excel / CSV) replaces the two buttons; same export files.
+- Drag-and-drop, arrow buttons and A-Z still post to the same reorder routes. Saving now shows Saving... / Saved / an error with a Retry button, and overlapping saves are queued so positions are never lost.
+- Search box and category filter (client-side, display only; hidden rows keep their position). Arrow moves skip over rows hidden by a filter.
+- Not added: quick price edit, duplicate, bulk actions (they would bypass the product form's rules).
+
+## Phase 3.19 - Tithes report redesign
+- Month pickers replaced by From/To dates (quick picks: Last month, This month, This year, Last year). Old `from=YYYY-MM`, `month=` and `year=` links still work.
+- One "Export Report" dropdown: Excel and a new CSV (both follow the dates and the "Only still to set aside" filter).
+- Allocation summary (total with shop/online split, set aside, still to set aside, progress bar), Financial basis card, sticky-header transactions table with select-all and a toolbar that appears when rows are selected.
+- Formulas, eligibility (fully paid in the period) and set-aside rules are unchanged; totals always cover the whole period even when the table is filtered.
+
+## Phase 3.20 - Order details + classic pages
+- Order details (walk-in and online): header with status badge, one primary status action, Edit as secondary, rare admin actions in a "..." menu; two-column header + financial summary (Total, Paid, Balance, Cost, Profit, Tithes); Order Items card with inline extra-cost editing and Save costs; Materials Used with Recipe/Manual badges, cost footer and collapsible Add material; Payments with overview, history and a compact record-payment form. Rows stack as labelled cards on phones. No calculation or route changed.
+- Customers, Online customers, Machines, Suppliers, Expenses, customer/machine/material pages, forms and login now share the page header, Export dropdown, search toolbar, KPI strip and badge styles (`templates/_ui.html`, `.sk` CSS).
+
+## Phase 3.21
+- All data tables scroll inside their card with a sticky header (tithes style).
+- Inventory and Admin restyled to the new design.
+- Products and Online products categories start collapsed (Expand all button; search auto-expands matches).
+- Orders and Online orders use the Export dropdown.
+
+## Phase 3.22
+- Reports > Sales by category: quantity, sales, cost and profit per category and product. Walk-in and Online are shown separately (Source ticks), category and product filters, Export Excel/CSV, click a product or category to open the filtered Orders list.
+
+## Phase 3.23 - Appearance (central theme)
+- Admin > Appearance: presets, mode (light/dark/auto), brand colour, light and dark colours, font, text size, corners, density, sidebar. Live preview, then Save; applies to every page and user. Reset to default restores the old look.
+- One stylesheet at /app.css (static/style.css + generated theme). Theme is stored in the settings table (key "theme"). Status and platform colours stay fixed; receipts and exports are not themed.
+- Bundled fonts: Inter, Poppins (static/fonts). Manrope, Aptos Narrow, Century Gothic and Impact use the computer's installed copy.

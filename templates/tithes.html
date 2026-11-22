@@ -1,29 +1,92 @@
 {% extends "base.html" %}{% block title %}Tithes{% endblock %}
+{% macro ti(name) %}<svg class="li" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{%
+ if name == 'heart' %}<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>{%
+ elif name == 'check' %}<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>{%
+ elif name == 'clock' %}<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>{%
+ elif name == 'pct' %}<line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>{%
+ elif name == 'down' %}<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>{%
+ elif name == 'chev' %}<path d="m6 9 6 6 6-6"/>{%
+ elif name == 'file' %}<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>{%
+ elif name == 'info' %}<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>{%
+ elif name == 'warn' %}<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>{% endif %}</svg>{% endmacro %}
 {% block content %}
-<h1>Tithes report — {{ t.label }}</h1>
-<p class="mute">Due every first Saturday of the month (this month: {{ first_sat.strftime('%A, %b %d') }}). Covers orders fully paid in the month,
-  tithes = {{ '%g'|format(t.rate) }}% of (amount − cost), same as your Excel.</p>
-<form method="get" class="card row noprint"><div><label>Month</label><input type="month" name="month" value="{{ t.month }}"></div>
-  <div style="flex:0"><button>Show</button></div>
-  <div style="flex:0"><a class="btn sec" href="{{ url_for('tithes_export', month=t.month) }}">Excel</a></div></form>
-<div class="grid g4">
-  <div class="card stat"><div class="n">₱{{ t.total|money }}</div><div class="l">Total tithes for {{ t.label }}</div></div>
-  <div class="card stat"><div class="n">₱{{ t.set_aside|money }}</div><div class="l">Already set aside</div></div>
-  <div class="card stat"><div class="n {{ 'neg' if t.pending }}">₱{{ t.pending|money }}</div><div class="l">Still to set aside</div></div>
-  <div class="card stat"><div class="n">₱{{ t.profit|money }}</div><div class="l">Profit on ₱{{ t.revenue|money }} sales (shop ₱{{ t.shop_total|money }} + online ₱{{ t.online_total|money }} tithes)</div></div>
+{% set pend = '1' if t.pending_only else None %}
+{% set pct = ((t.set_aside / t.total * 100) if t.total > 0 else 0) %}{% set pct = 100 if pct > 100 else (0 if pct < 0 else pct) %}
+{% set qs = {'from': t.from_date, 'to': t.to_date, 'pending': pend} %}
+<div class="dash rep tth">
+<div class="pg-head">
+  <div><h1>Tithes Report</h1><div class="dsub">Reporting period: <strong>{{ t.label }}</strong></div></div>
 </div>
-{% if t.pending_cost %}<div class="flash warn">{{ t.pending_cost }} order(s) in this month have no cost entered yet, so their tithes are overstated. Fix them from the order page.</div>{% endif %}
-<form method="post" action="{{ url_for('tithes_mark') }}" class="card scroll">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="month" value="{{ t.month }}">
-  <table><tr><th></th><th>Paid</th><th>Order</th><th>Source</th><th>Customer</th><th>Category</th><th class="r">Amount</th><th class="r">Cost</th><th class="r">Profit</th><th class="r">Tithes</th><th>Set aside</th></tr>
-  {% for r in t.rows %}<tr><td><input type="checkbox" name="order_id" value="{{ r.key }}"></td><td class="nowrap">{{ r.paid_in_full_at }}</td>
-  <td><a href="{{ url_for('online_order_detail' if r.src == 'online' else 'order_detail', oid=r.id) }}">{{ r.order_no }}</a></td><td>{{ 'Online' if r.src == 'online' else 'Shop' }}</td><td>{{ r.customer }}</td><td>{{ r.category or '' }}</td>
-  <td class="r">{{ r.total|money }}</td><td class="r">{{ r.cost|money }}{% if r.cost_pending %} ⚠{% endif %}</td><td class="r">{{ r.profit|money }}</td>
-  <td class="r">{{ r.tithe|money }}</td><td>{{ 'Yes' if r.tithe_set_aside else 'No' }}</td></tr>
-  {% else %}<tr><td colspan="11" class="mute">No fully-paid orders in this month.</td></tr>{% endfor %}
-  {% if t.rows %}<tr class="total"><td colspan="6">Total</td><td class="r">{{ t.revenue|money }}</td><td></td><td class="r">{{ t.profit|money }}</td><td class="r">{{ t.total|money }}</td><td></td></tr>{% endif %}</table>
-  {% if t.rows %}<p class="actions noprint"><button name="action" value="set">Mark selected as set aside</button>
-    <button name="action" value="all" class="sec">Mark ALL as set aside</button>
-    <button name="action" value="unmark" class="sec">Unmark selected</button></p>{% endif %}
+<div class="pm-info" role="note">{{ ti('info') }}<span>Tithes are due every first Saturday of the month (this month: <strong>{{ first_sat.strftime('%A, %b %d').replace(' 0', ' ') }}</strong>). The report covers orders fully paid in the period; tithes = {{ '%g'|format(t.rate) }}% of (amount − cost), same as your Excel.</span></div>
+
+<section class="dcard range-card noprint" aria-label="Report controls">
+  <form method="get" class="range-form" onsubmit="var b=this.querySelector('.go');b.classList.add('loading');b.textContent='Loading…';">
+    <div class="seg2" role="tablist">{% for label, f, to in quick %}<a href="{{ url_for('tithes_page', **{'from': f, 'to': to, 'pending': pend}) }}" class="{{ 'on' if t.from_date == f and t.to_date == to }}">{{ label }}</a>{% endfor %}</div>
+    <label class="rf">From<input type="date" name="from" value="{{ t.from_date }}" required></label>
+    <label class="rf">To<input type="date" name="to" value="{{ t.to_date }}" required></label>
+    <label class="chk"><input type="checkbox" name="pending" value="1"{{ ' checked' if t.pending_only }}> To set aside only</label>
+    <button class="obtn primary go">Show report</button>
+    <details class="xmenu" id="xmenu">
+      <summary class="obtn" aria-haspopup="menu">{{ ti('down') }}Export Report{{ ti('chev') }}</summary>
+      <div class="xlist" role="menu" aria-label="Export options">
+        <a role="menuitem" href="{{ url_for('tithes_export', **qs) }}">{{ ti('file') }}<span>Export Excel (.xlsx)</span></a>
+        <a role="menuitem" href="{{ url_for('tithes_export', fmt='csv', **qs) }}">{{ ti('file') }}<span>Export CSV (.csv)</span></a>
+      </div></details>
+  </form>
+</section>
+
+<section class="dcard rgroup" aria-label="Tithes allocation summary"><div class="ghead"><h2>Tithes allocation</h2><span class="dsub">Covers every eligible order in the period{{ ', even when the table below is filtered' if t.pending_only }}.</span></div>
+  <div class="kgrid k4">
+    <div class="kcard blue"><span class="kico">{{ ti('heart') }}</span><div class="kbody"><div class="klab">Total tithes</div><div class="kval">₱{{ t.total|money }}</div><div class="ksub">Shop ₱{{ t.shop_total|money }} · Online ₱{{ t.online_total|money }}</div></div></div>
+    <div class="kcard green"><span class="kico">{{ ti('check') }}</span><div class="kbody"><div class="klab">Already set aside</div><div class="kval">₱{{ t.set_aside|money }}</div><div class="ksub">Marked as set aside</div></div></div>
+    <div class="kcard amber"><span class="kico">{{ ti('clock') }}</span><div class="kbody"><div class="klab">Still to set aside</div><div class="kval">₱{{ t.pending|money }}</div><div class="ksub">{{ 'All set aside' if t.total > 0 and t.pending <= 0.004 else 'Remaining to allocate' }}</div></div></div>
+    <div class="kcard red prog"><span class="kico">{{ ti('pct') }}</span><div class="kbody"><div class="klab">Allocation progress</div><div class="kval">{{ '%.0f'|format(pct) }}%</div>
+      <div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ '%.0f'|format(pct) }}" aria-label="Allocation progress"><i style="width:{{ '%.1f'|format(pct) }}%"></i></div>
+      <div class="ksub">₱{{ t.set_aside|money }} of ₱{{ t.total|money }}</div></div></div>
+  </div>
+</section>
+
+<section class="dcard basis" aria-label="Financial basis"><div class="ghead"><h2>Financial basis</h2><span class="dsub">Tithes = {{ '%g'|format(t.rate) }}% × (eligible sales − eligible cost)</span></div>
+  <div class="ostrip">
+    <div><div class="klab">Eligible sales</div><div class="ov">₱{{ t.revenue|money }}</div></div>
+    <div><div class="klab">Eligible profit</div><div class="ov">₱{{ t.profit|money }}</div></div>
+    <div><div class="klab">Tithes rate</div><div class="ov">{{ '%g'|format(t.rate) }}%</div></div>
+    <div><div class="klab">Calculated tithes</div><div class="ov">₱{{ t.total|money }}</div></div>
+  </div>
+  {% if t.pending_cost %}<div class="dq" role="note">{{ ti('warn') }}<div><strong>{{ t.pending_cost }}</strong> order{{ '' if t.pending_cost == 1 else 's' }} in this period {{ 'has' if t.pending_cost == 1 else 'have' }} no cost entered yet, so tithes are overstated. Fix them from the order page.</div></div>{% endif %}
+</section>
+
+<form method="post" action="{{ url_for('tithes_mark') }}" class="dcard tcard" id="tform">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="from" value="{{ t.month }}"><input type="hidden" name="to" value="{{ t.to }}">{% if t.pending_only %}<input type="hidden" name="pending" value="1">{% endif %}
+  <div class="ghead"><h2>Tithes transactions <span class="dsub">{{ t.rows|length }}{{ (' of ' ~ t.n_all) if t.pending_only }} order{{ '' if t.rows|length == 1 else 's' }}</span></h2>
+    {% if t.rows %}<div class="tbar noprint"><span class="sel" id="selcount" aria-live="polite"></span>
+      <button name="action" value="set" class="obtn sm primary selact" hidden>Mark selected as set aside</button>
+      <button name="action" value="unmark" class="obtn sm selact" hidden>Unmark selected</button>
+      <button name="action" value="all" class="obtn sm" onclick="return confirm('Mark all {{ t.rows|length }} listed order(s) as set aside?')">Mark all {{ 'listed ' if t.pending_only }}as set aside</button></div>{% endif %}</div>
+  <div class="tt-wrap" tabindex="0" role="region" aria-label="Tithes transactions"><table class="tt">
+    <thead><tr><th class="ck"><input type="checkbox" id="selall" aria-label="Select all listed orders"></th><th>Paid</th><th>Order</th><th>Source</th><th>Customer</th><th>Category</th><th class="r">Amount</th><th class="r">Cost</th><th class="r">Profit</th><th class="r">Tithes</th><th>Set aside</th></tr></thead>
+    <tbody>
+    {% for r in t.rows %}<tr><td class="ck"><input type="checkbox" name="order_id" value="{{ r.key }}" aria-label="Select {{ r.order_no }}"></td><td class="nw">{{ r.paid_in_full_at }}</td>
+      <td class="nw"><a href="{{ url_for('online_order_detail' if r.src == 'online' else 'order_detail', oid=r.id) }}">{{ r.order_no }}</a></td>
+      <td><span class="sbadge {{ r.src }}">{{ 'Online' if r.src == 'online' else 'Shop' }}</span></td>
+      <td class="ell" title="{{ r.customer }}">{{ r.customer }}</td><td class="ell" title="{{ r.category or '' }}">{{ r.category or '' }}</td>
+      <td class="r">{{ r.total|money }}</td><td class="r">{{ r.cost|money }}{% if r.cost_pending %} <span class="cw" title="No cost entered yet">⚠</span>{% endif %}</td><td class="r">{{ r.profit|money }}</td>
+      <td class="r strong">{{ r.tithe|money }}</td><td><span class="abadge {{ 'yes' if r.tithe_set_aside else 'no' }}">{{ 'Yes' if r.tithe_set_aside else 'No' }}</span></td></tr>
+    {% else %}<tr class="none"><td colspan="11">{{ "Nothing left to set aside in this period." if t.pending_only and t.n_all else "No fully-paid orders in this period." }}</td></tr>{% endfor %}
+    </tbody>
+    {% if t.rows %}<tfoot><tr><td colspan="6">Total{% if t.pending_only %} (still to set aside, {{ t.rows|length }} of {{ t.n_all }} orders){% endif %}</td><td class="r">{{ t.shown_revenue|money }}</td><td></td><td class="r">{{ t.shown_profit|money }}</td><td class="r">{{ t.shown_tithe|money }}</td><td></td></tr></tfoot>{% endif %}
+  </table></div>
 </form>
+</div>
+<script>
+(function(){var f=document.getElementById('tform'),all=document.getElementById('selall'),cnt=document.getElementById('selcount');
+ function boxes(){return f?f.querySelectorAll('input[name=order_id]'):[]}
+ function upd(){var n=0;boxes().forEach(function(b){if(b.checked)n++});
+  if(cnt)cnt.textContent=n?n+' selected':'';f&&f.querySelectorAll('.selact').forEach(function(b){b.hidden=!n});
+  if(all){all.checked=n>0&&n===boxes().length;all.indeterminate=n>0&&n<boxes().length}}
+ if(f){f.addEventListener('change',function(e){if(e.target===all){boxes().forEach(function(b){b.checked=all.checked})}upd()});upd();}
+ var x=document.getElementById('xmenu');if(x){document.addEventListener('click',function(e){if(x.open&&!x.contains(e.target))x.open=false});
+  x.addEventListener('keydown',function(e){if(e.key==='Escape'&&x.open){x.open=false;x.querySelector('summary').focus()}});}
+})();
+</script>
 {% endblock %}

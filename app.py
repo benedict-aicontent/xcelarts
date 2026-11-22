@@ -22,9 +22,11 @@ import bulk
 import export
 import inventory
 import cpp
+import dashboard as dash
 import maintenance
 import online
 import reports
+import theme
 
 # The user's own arrangement (Products page), used by both the Products list and the order-form dropdown.
 PRODUCT_ORDER = ("ORDER BY c.sort_order, c.name COLLATE NOCASE, p.sort_order, p.name COLLATE NOCASE")
@@ -85,7 +87,7 @@ def create_app(data_dir=None, start_background=False):
             sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
             if not sent or not secrets.compare_digest(sent, session.get("csrf", "")):
                 abort(400, "Session expired - please go back, refresh the page and try again.")
-        if request.endpoint in ("static", "login") or request.endpoint is None:
+        if request.endpoint in ("static", "login", "app_css") or request.endpoint is None:
             return None
         if g.user is None:
             return redirect(url_for("login", next=request.full_path if request.method == "GET" else None))
@@ -100,12 +102,32 @@ def create_app(data_dir=None, start_background=False):
             return fn(*a, **kw)
         return wrapper
 
+    _nav_cache = {"t": 0, "v": {}}
+
+    def nav_counts():
+        """Sidebar badges: open orders, online orders needing work, stock alerts, machines due. Cached for 20 seconds."""
+        import time
+        if time.time() - _nav_cache["t"] < 20 and _nav_cache["v"]:
+            return _nav_cache["v"]
+        conn = get_db()
+        one = lambda s: conn.execute(s).fetchone()[0]
+        try:
+            v = {"orders": one("SELECT COUNT(*) FROM orders WHERE status IN ('Confirmed','In Production','Ready')"),
+                 "online": one("SELECT COUNT(*) FROM online_orders WHERE status IN ('Confirmed','In Production','Ready')"),
+                 "stock": len(inventory.overview(conn, "low")) + inventory.negative_count(conn),
+                 "maint": len(maintenance.due_list(conn))}
+        except Exception:
+            v = {"orders": 0, "online": 0, "stock": 0, "maint": 0}
+        _nav_cache.update(t=time.time(), v=v)
+        return v
+
     @app.context_processor
     def inject():
         biz = get_db().execute("SELECT value FROM settings WHERE key='business_name'").fetchone()
-        return {"csrf_token": csrf_token, "user": g.get("user"), "STATUSES": db.STATUSES,
+        return {"nav": nav_counts() if g.get("user") else {}, "csrf_token": csrf_token, "user": g.get("user"), "STATUSES": db.STATUSES,
                 "PAY_METHODS": db.PAY_METHODS, "STOCKOUT_REASONS": db.STOCKOUT_REASONS, "INPUT_METHODS": db.INPUT_METHODS,
-                "CHANNELS": db.CHANNELS, "business_name": biz["value"] if biz else "XcelArts"}
+                "CHANNELS": db.CHANNELS, "business_name": biz["value"] if biz else "XcelArts",
+                "css_ver": _css_version()}
 
     @app.template_global("export_url")
     def export_url(kind, ext, **extra):
@@ -313,38 +335,12 @@ def create_app(data_dir=None, start_background=False):
     @app.route("/")
     def dashboard():
         conn, t = get_db(), db.today()
-        one = lambda sql, *a: conn.execute(sql, a).fetchone()
         pct = float(db.get_setting(conn, "down_payment_pct", "50"))
-        d = {
-            "today": one("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM orders WHERE order_date=? AND " + db.VALID, t),
-            "collected": one("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE voided=0 AND date(paid_at)=?", t)["s"],
-            "unpaid": one("SELECT COUNT(*) n, COALESCE(SUM(total-amount_paid),0) s FROM orders "
-                          "WHERE total-amount_paid>0.009 AND " + db.VALID),
-            "status_counts": {r["status"]: r["n"] for r in conn.execute(
-                "SELECT status, COUNT(*) n FROM orders WHERE status IN ('Quotation','Confirmed','In Production','Ready') "
-                "GROUP BY status")},
-            "awaiting_dp": [r for r in conn.execute(
-                "SELECT o.id, o.order_no, cu.name customer, o.total, o.amount_paid FROM orders o JOIN customers cu "
-                "ON cu.id=o.customer_id WHERE o.status='Confirmed' ORDER BY o.order_date").fetchall()
-                if db.dp_needed(conn, r["id"], pct) > 0 and r["amount_paid"] < db.dp_needed(conn, r["id"], pct) - 0.004][:8],
-            "due_soon": conn.execute(
-                "SELECT o.id, o.order_no, o.due_date, o.status, cu.name customer FROM orders o JOIN customers cu "
-                "ON cu.id=o.customer_id WHERE o.status IN ('Confirmed','In Production','Ready') AND o.due_date IS NOT NULL "
-                "AND o.due_date<=date(?, '+3 day') ORDER BY o.due_date LIMIT 8", (t,)).fetchall(),
-            "ready": conn.execute(
-                "SELECT o.id, o.order_no, cu.name customer, o.total-o.amount_paid bal FROM orders o JOIN customers cu "
-                "ON cu.id=o.customer_id WHERE o.status='Ready' ORDER BY o.order_date LIMIT 8").fetchall(),
-            "recent": conn.execute(
-                "SELECT o.id, o.order_no, o.order_date, o.status, o.total, o.amount_paid, cu.name customer FROM orders o "
-                "JOIN customers cu ON cu.id=o.customer_id ORDER BY o.order_date DESC, o.id DESC LIMIT 8").fetchall(),
-        }
-        tith = reports.tithes_status(conn) if g.user["role"] == "admin" else {"enabled": False}
-        low, low_total = inventory.low_stock(conn)
-        d["maint_due"] = maintenance.due_list(conn, limit=6)
-        d["cost_pending"] = one("SELECT COUNT(*) n FROM orders WHERE cost_pending=1 AND " + db.VALID)["n"] \
-            if g.user["role"] == "admin" else 0
-        return render_template("dashboard.html", d=d, tith=tith, pct=pct, low=low, low_total=low_total,
-                               neg=inventory.negative_count(conn), on=reports.online_dashboard(conn))
+        key, start, end = dash.resolve_range(request.args, t)
+        return render_template("dashboard.html", k=dash.kpis(conn, t), ch=dash.channel_series(conn, start, end),
+                               ranges=dash.RANGES, rkey=key, rfrom=start.isoformat(), rto=end.isoformat(),
+                               ac=dash.action_center(conn, t, pct, g.user["role"] == "admin"),
+                               recent=dash.recent_orders(conn), today=datetime.date.fromisoformat(t))
 
     # ------------------------------------------------------------ customers
     @app.route("/customers")
@@ -499,6 +495,21 @@ def create_app(data_dir=None, start_background=False):
             where.append("o.total-o.amount_paid>0.009 AND o." + db.VALID)
         if f["costpending"]:
             where.append("o.cost_pending=1 AND o." + db.VALID)
+        if f.get("valid"):          # coming from Sales by category: same orders as the Reports page
+            where.append("o." + db.VALID)
+        if f.get("product") not in (None, ""):
+            if f["product"] == "0":
+                where.append("EXISTS(SELECT 1 FROM order_items oi WHERE oi.order_id=o.id AND oi.product_id IS NULL)")
+            elif f["product"].isdigit():
+                where.append("EXISTS(SELECT 1 FROM order_items oi WHERE oi.order_id=o.id AND oi.product_id=?)")
+                args.append(int(f["product"]))
+        if f.get("category"):
+            if f["category"] == reports.UNCAT:
+                where.append("EXISTS(SELECT 1 FROM order_items oi WHERE oi.order_id=o.id AND oi.product_id IS NULL)")
+            else:
+                where.append("EXISTS(SELECT 1 FROM order_items oi JOIN products p ON p.id=oi.product_id JOIN categories c ON c.id=p.category_id "
+                             "WHERE oi.order_id=o.id AND c.name=?)")
+                args.append(f["category"])
         return where, args
 
     @app.route("/orders")
@@ -507,6 +518,8 @@ def create_app(data_dir=None, start_background=False):
         f = {k: request.args.get(k, "").strip() for k in ("q", "status", "channel", "frm", "to")}
         f["unpaid"] = request.args.get("unpaid", "")
         f["costpending"] = request.args.get("costpending", "") if g.user["role"] == "admin" else ""
+        for k in ("product", "category", "valid"):
+            f[k] = request.args.get(k, "").strip()
         where, args = order_filter(f)
         page = max(int(fnum(request.args.get("page"), 1)), 1)
         base = " FROM orders o JOIN customers cu ON cu.id=o.customer_id LEFT JOIN users u ON u.id=o.staff_id WHERE " \
@@ -514,7 +527,14 @@ def create_app(data_dir=None, start_background=False):
         total = conn.execute("SELECT COUNT(*) n" + base, args).fetchone()["n"]
         rows = conn.execute("SELECT o.*, cu.name customer, u.name staff" + base +
                             " ORDER BY o.order_date DESC, o.id DESC LIMIT 100 OFFSET ?", args + [(page - 1) * 100]).fetchall()
-        return render_template("orders.html", rows=rows, f=f, page=page, total=total)
+        v = db.VALID
+        st = conn.execute(
+            "SELECT COALESCE(SUM(o." + v + "),0) sold_n, COALESCE(SUM(CASE WHEN o." + v + " THEN o.total END),0) sales, "
+            "COALESCE(SUM(o.status='Released'),0) rel_n, COALESCE(SUM(CASE WHEN o.status='Released' THEN o.total END),0) rel_amt, "
+            "COALESCE(SUM(o." + v + " AND o.total-o.amount_paid>0.009),0) unpaid_n, "
+            "COALESCE(SUM(CASE WHEN o." + v + " AND o.total-o.amount_paid>0.009 THEN o.total-o.amount_paid END),0) unpaid_amt, "
+            "COALESCE(SUM(o.cost_pending=1 AND o." + v + "),0) cost_n" + base, args).fetchone()
+        return render_template("orders.html", rows=rows, f=f, page=page, total=total, st=st)
 
     def product_catalog(conn):
         return [dict(r) for r in conn.execute(
@@ -1106,11 +1126,11 @@ def create_app(data_dir=None, start_background=False):
         conn, a = get_db(), request.args
         suffix = ""
         if kind == "orders":
-            f = {k: a.get(k, "").strip() for k in ("q", "status", "channel", "frm", "to", "unpaid", "costpending")}
+            f = {k: a.get(k, "").strip() for k in ("q", "status", "channel", "frm", "to", "unpaid", "costpending", "product", "category", "valid")}
             where, args = order_filter(f)
             cols, rows = export.orders_table(conn, " AND ".join(where), args)
         elif kind == "online_orders":
-            f = {k: a.get(k, "").strip() for k in ("q", "status", "platform", "frm", "to", "show")}
+            f = {k: a.get(k, "").strip() for k in ("q", "status", "platform", "frm", "to", "show", "product", "category", "valid")}
             where, args = app.online_filter(f)
             cols, rows = export.online_orders_table(conn, " AND ".join(where), args)
         elif kind == "inventory":
@@ -1400,23 +1420,25 @@ def create_app(data_dir=None, start_background=False):
     @app.route("/reports")
     @admin_required
     def report_page():
-        period = request.args.get("period", "month")
-        if period not in ("day", "month", "year"):
-            period = "month"
-        value = request.args.get("value") or reports.default_value(period)
+        today = datetime.date.today()
         try:
+            period, value, key, rfrom, rto = reports.parse_args(request.args, today)
             data = reports.sales_report(get_db(), period, value)
         except ValueError:
-            flash("Invalid date.", "error")
-            value = reports.default_value(period)
+            flash("Invalid date range. Showing this month instead.", "error")
+            period, value, key, rfrom, rto = reports.parse_args({}, today)
             data = reports.sales_report(get_db(), period, value)
-        return render_template("reports.html", d=data, period=period, value=value)
+        return render_template("reports.html", d=data, period=period, value=value, rkey=key, rfrom=rfrom.isoformat(),
+                               rto=rto.isoformat(), ranges=reports.REPORT_RANGES, today=today.isoformat())
 
     @app.route("/reports/export")
     @admin_required
     def report_export():
-        period = request.args.get("period", "month")
-        value = request.args.get("value") or reports.default_value(period)
+        try:
+            period, value, _k, _a, _b = reports.parse_args(request.args, datetime.date.today())
+        except ValueError:
+            flash("Invalid date range.", "error")
+            return redirect(url_for("report_page"))
         conn = get_db()
         if request.args.get("fmt") == "csv":
             body, mime, ext = reports.orders_csv(conn, period, value), "text/csv", "csv"
@@ -1425,43 +1447,121 @@ def create_app(data_dir=None, start_background=False):
         else:
             body = reports.workbook_bytes(reports.build_report_workbook(reports.sales_report(conn, period, value)))
             mime, ext = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
-        return Response(body, mimetype=mime, headers={"Content-Disposition": "attachment; filename=%s_%s.%s" % ("online" if request.args.get("fmt") == "csv_online" else "sales", value, ext)})
+        return Response(body, mimetype=mime, headers={"Content-Disposition": "attachment; filename=%s_%s.%s" % (
+            "online" if request.args.get("fmt") == "csv_online" else "sales", value.replace("..", "_to_"), ext)})
+
+    @app.route("/reports/categories")
+    @admin_required
+    def report_categories():
+        today = datetime.date.today()
+        a = request.args
+        try:
+            period, value, key, rfrom, rto = reports.parse_args(a, today)
+        except ValueError:
+            flash("Invalid date range. Showing this month instead.", "error")
+            period, value, key, rfrom, rto = reports.parse_args({}, today)
+        conn = get_db()
+        sec = a.getlist("src") or ["w", "o"]
+        sec = [x for x in sec if x in ("w", "o")] or ["w", "o"]
+        cat, pid = a.get("cat", "").strip(), a.get("product", "").strip()
+        start, end, label = reports.period_range(period, value)
+        sections = reports.category_summary(conn, start, end, sec, cat, pid)
+        for s in sections:
+            s["chart"] = reports.cat_bars_html([(c["name"], c["sales"], "") for c in s["cats"][:8]])
+        return render_template("report_categories.html", sections=sections, sel=sec, cat=cat, pid=pid, label=label, rkey=key,
+                               rfrom=rfrom.isoformat(), rto=rto.isoformat(), ranges=reports.REPORT_RANGES,
+                               catalog=reports.category_catalog(conn), UNCAT=reports.UNCAT)
+
+    @app.route("/reports/categories/export")
+    @admin_required
+    def report_categories_export():
+        try:
+            period, value, _k, _a, _b = reports.parse_args(request.args, datetime.date.today())
+        except ValueError:
+            flash("Invalid date range.", "error")
+            return redirect(url_for("report_categories"))
+        a = request.args
+        sec = [x for x in (a.getlist("src") or ["w", "o"]) if x in ("w", "o")] or ["w", "o"]
+        start, end, label = reports.period_range(period, value)
+        sections = reports.category_summary(get_db(), start, end, sec, a.get("cat", "").strip(), a.get("product", "").strip())
+        if a.get("fmt") == "csv":
+            body, mime, ext = reports.category_csv(sections), "text/csv", "csv"
+        else:
+            body = reports.workbook_bytes(reports.category_workbook(sections, label))
+            mime, ext = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
+        return Response(body, mimetype=mime, headers={"Content-Disposition": "attachment; filename=sales_by_category_%s.%s" % (
+            value.replace("..", "_to_"), ext)})
+
+    def tithes_args(src):
+        """Read month range / year / pending-only from a query string or form. Returns (from, to, pending_only)."""
+        default = reports.prev_month(datetime.date.today())
+        year = (src.get("year") or "").strip()
+        if year.isdigit() and len(year) == 4:
+            m1, m2 = "%s-01" % year, "%s-12" % year
+        else:
+            m1 = src.get("from") or src.get("month") or default
+            m2 = src.get("to") or m1
+        for m in (m1, m2):
+            datetime.datetime.strptime(m, "%Y-%m-%d" if len(m) == 10 else "%Y-%m")   # ValueError if malformed
+        return m1, m2, src.get("pending") == "1"
 
     @app.route("/reports/tithes")
     @admin_required
     def tithes_page():
-        month = request.args.get("month") or reports.prev_month(datetime.date.today())
         try:
-            t = reports.tithes_report(get_db(), month)
+            m1, m2, pend = tithes_args(request.args)
+            t = reports.tithes_report(get_db(), m1, m2, pend)
         except ValueError:
             flash("Invalid month.", "error")
             t = reports.tithes_report(get_db(), reports.prev_month(datetime.date.today()))
         today = datetime.date.today()
-        return render_template("tithes.html", t=t, first_sat=reports.first_saturday(today.year, today.month))
+        lm = datetime.date.fromisoformat(reports.prev_month(today) + "-01")
+        quick = [("Last month", lm.isoformat(), (today.replace(day=1) - datetime.timedelta(days=1)).isoformat()),
+                 ("This month", today.replace(day=1).isoformat(), today.isoformat()),
+                 ("This year", "%d-01-01" % today.year, today.isoformat()),
+                 ("Last year", "%d-01-01" % (today.year - 1), "%d-12-31" % (today.year - 1))]
+        return render_template("tithes.html", t=t, first_sat=reports.first_saturday(today.year, today.month), quick=quick)
 
     @app.route("/reports/tithes/mark", methods=["POST"])
     @admin_required
     def tithes_mark():
-        conn, month = get_db(), request.form.get("month", "")
-        t = reports.tithes_report(conn, month)
-        ids = {r["key"] for r in t["rows"]}
+        conn = get_db()
+        try:
+            m1, m2, pend = tithes_args(request.form)
+        except ValueError:
+            flash("Invalid month.", "error")
+            return redirect(url_for("tithes_page"))
+        t = reports.tithes_report(conn, m1, m2)
+        ids = set(t["all_keys"])
+        shown = {r["key"] for r in reports.tithes_report(conn, m1, m2, pend)["rows"]}
         picked = set(request.form.getlist("order_id")) & ids
         action = request.form.get("action")
-        targets, flag = {"all": (ids, 1), "set": (picked, 1), "unmark": (picked, 0)}.get(action, (set(), 0))
+        targets, flag = {"all": (shown, 1), "set": (picked, 1), "unmark": (picked, 0)}.get(action, (set(), 0))
         for k in targets:
             conn.execute("UPDATE %s SET tithe_set_aside=? WHERE id=?" % ("online_orders" if k[0] == "o" else "orders"), (flag, int(k[1:])))
-        db.audit(conn, g.user["id"], "tithes_mark", "%s %s" % (month, action))
+        db.audit(conn, g.user["id"], "tithes_mark", "%s..%s %s" % (m1, m2, action))
         conn.commit()
-        flash("Tithes updated.", "ok")
-        return redirect(url_for("tithes_page", month=month))
+        flash(("%d order%s %s." % (len(targets), "" if len(targets) == 1 else "s", "marked as set aside" if flag else "unmarked"))
+              if targets else "Nothing was selected.", "ok" if targets else "warn")
+        return redirect(url_for("tithes_page", **{"from": m1, "to": m2, "pending": "1" if pend else None}))
 
     @app.route("/reports/tithes/export")
     @admin_required
     def tithes_export():
-        month = request.args.get("month") or reports.prev_month(datetime.date.today())
-        body = reports.workbook_bytes(reports.build_tithes_workbook(reports.tithes_report(get_db(), month)))
+        try:
+            m1, m2, pend = tithes_args(request.args)
+        except ValueError:
+            flash("Invalid month.", "error")
+            return redirect(url_for("tithes_page"))
+        t = reports.tithes_report(get_db(), m1, m2, pend)
+        tag = t["month"] if t["month"] == t["to"] else "%s_to_%s" % (t["month"], t["to"])
+        suffix = "_pending" if pend else ""
+        if request.args.get("fmt") == "csv":
+            return Response(reports.tithes_csv(t), mimetype="text/csv",
+                            headers={"Content-Disposition": "attachment; filename=tithes_%s%s.csv" % (tag, suffix)})
+        body = reports.workbook_bytes(reports.build_tithes_workbook(t))
         return Response(body, mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": "attachment; filename=tithes_%s.xlsx" % month})
+                        headers={"Content-Disposition": "attachment; filename=tithes_%s%s.xlsx" % (tag, suffix)})
 
     # ------------------------------------------------------------ admin
     @app.route("/admin", methods=["GET", "POST"])
@@ -1484,6 +1584,57 @@ def create_app(data_dir=None, start_background=False):
         backups = sorted((f for f in os.listdir(bdir) if f.startswith("xcelarts_")), reverse=True)[:10] if os.path.isdir(bdir) else []
         return render_template("admin.html", s=s, backups=backups, bdir=bdir,
                                users=conn.execute("SELECT * FROM users ORDER BY role, name").fetchall())
+
+    # ------------------------------------------------------------ appearance (central theme)
+    _css_cache = {}
+
+    def _base_css():
+        path = os.path.join(app.static_folder, "style.css")
+        st = os.stat(path)
+        key = (st.st_mtime_ns, st.st_size)
+        if _css_cache.get("key") != key:
+            with open(path, encoding="utf-8") as fh:
+                _css_cache.update(key=key, text=fh.read())
+        return _css_cache["text"], key
+
+    def _css_version():
+        try:
+            th = theme.load(get_db())
+            return theme.version(th, _base_css()[1])
+        except Exception:
+            return "0"
+
+    @app.route("/app.css")
+    def app_css():
+        th = theme.load(get_db())
+        base, key = _base_css()
+        body = theme.mode_rewrite(base, th["mode"]) + "\n" + theme.build_css(th)
+        resp = Response(body, mimetype="text/css")
+        resp.headers["Cache-Control"] = "no-cache"
+        resp.set_etag(theme.version(th, key))
+        return resp.make_conditional(request)
+
+    @app.route("/admin/appearance", methods=["GET", "POST"])
+    @admin_required
+    def appearance_page():
+        conn = get_db()
+        if request.method == "POST":
+            if request.form.get("action") == "reset":
+                theme.reset(conn)
+                conn.commit()
+                flash("Appearance reset to the default look.", "ok")
+                return redirect(url_for("appearance_page"))
+            f = request.form
+            raw = {k: f.get(k, "") for k in ("preset", "mode", "brand", "sidebar", "font", "size", "radius", "density")}
+            for mode in ("light", "dark"):
+                raw[mode] = {k: f.get("%s_%s" % (mode, k), "") for k in theme.KEYS}
+            theme.save(conn, raw)
+            conn.commit()
+            flash("Appearance saved. It now applies to every page and every user.", "ok")
+            return redirect(url_for("appearance_page"))
+        return render_template("appearance.html", t=theme.load(conn), PRESETS=theme.PRESETS, FONTS=theme.FONTS, SIZES=list(theme.SIZES),
+                               RADII=list(theme.RADII), SIDEBARS=theme.SIDEBARS, DEFAULT=theme.default_theme(),
+                               FONT_STACKS={k: v[1] for k, v in theme.FONTS.items()}, RADIUS_K=theme.RADII)
 
     @app.route("/admin/backup", methods=["POST"])
     @admin_required

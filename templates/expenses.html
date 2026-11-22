@@ -1,12 +1,15 @@
 {% extends "base.html" %}{% block title %}Expenses{% endblock %}
-{% block content %}
+{% block content %}<div class="sk">
 {% from "_export.html" import export_btns with context %}
-<h1>Expenses — {{ label }}</h1>
-<p class="actions"><a class="btn sec" href="{{ url_for('bulk_import', kind='expenses') }}">Bulk import</a>{{ export_btns("expenses") }}{% if user.role == 'admin' %}<a class="btn sec" href="{{ export_url('expenses', 'xlsx', month='all') }}">Export all months</a>{% endif %}</p>
+{% from "_ui.html" import ic, head, export_menu, menu_js with context %}
+{% call head('Expenses', label ~ ' · running costs and equipment') %}<div class="pg-actions noprint"><a class="obtn" href="{{ url_for('bulk_import', kind='expenses') }}">Bulk import</a>
+  {{ export_menu("expenses", ('<a role="menuitem" href="' ~ export_url('expenses', 'xlsx', month='all') ~ '">' ~ ic('file') ~ '<span>Export all months</span></a>') if user.role == 'admin' else '') }}</div>{% endcall %}
 <p class="mute">Running costs and equipment: rent, electricity, transport, tools, shipping. Materials you stock up on are <strong>not</strong> expenses — they become order cost when used (see Inventory).</p>
-<form method="get" class="card row"><div><label>Month</label><input type="month" name="month" value="{{ month }}"></div><div style="flex:0"><button class="sec">Show</button></div>
-  <div style="text-align:right"><div class="mute">Total this month</div><div style="font-size:22px"><strong>₱{{ total|money }}</strong></div></div></form>
-<form method="post" action="{{ url_for('expense_save') }}" class="card row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="sk-kpis"><div class="sk-kpi red"><div class="l">Total this month</div><div class="n">₱{{ total|money }}</div></div>
+  <div class="sk-kpi"><div class="l">Entries</div><div class="n">{{ rows|length }}</div></div>
+  <div class="sk-kpi amber"><div class="l">Categories</div><div class="n">{{ bycat|length }}</div></div></div>
+<form method="get" class="card row noprint"><div style="flex:0 0 220px"><label>Month</label><input type="month" name="month" value="{{ month }}"></div><div style="flex:0"><button class="sec">Show</button></div></form>
+<form method="post" action="{{ url_for('expense_save') }}" class="card row noprint"><div class="fhead" style="flex:1 1 100%;margin:0">{{ ic('plus') }}Add expense</div><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div><label>Date</label><input type="date" name="spent_at" value="{{ today }}" required></div>
   <div><label>Category</label><input name="category" list="cats" required></div>
   <div style="flex:2"><label>Description</label><input name="description"></div>
@@ -17,7 +20,7 @@
 <div class="grid g2">
 <div class="card scroll"><h2>By category</h2><table>{% for c in bycat %}<tr><td>{{ c.category }}</td><td class="r">{{ c.amount|money }}</td></tr>
 {% else %}<tr><td class="mute">Nothing recorded this month.</td></tr>{% endfor %}</table></div></div>
-<div class="card scroll"><h2>Entries</h2><table><tr><th>Date</th><th>Category</th><th>Description</th><th>Paid to</th><th class="r">Amount</th><th></th></tr>
+<div class="card scroll"><h2>Entries</h2><table><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Paid to</th><th class="r">Amount</th><th></th></tr></thead><tbody>
 {% for e in rows %}<tr><td class="nowrap">{{ e.spent_at }}</td><td>{{ e.category }}</td><td>{{ e.description or '' }}</td><td>{{ e.supplier }}</td><td class="r">{{ e.amount|money }}</td>
 <td><details><summary>Edit</summary>
   <form method="post" action="{{ url_for('expense_save') }}" class="row"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="id" value="{{ e.id }}">
@@ -25,5 +28,5 @@
     <div><input name="description" value="{{ e.description or '' }}"></div><div><input name="amount" type="number" step="any" min="0.01" value="{{ e.amount }}" required></div>
     <div><input name="supplier" list="sups" value="{{ e.supplier }}"></div><div style="flex:0"><button class="sec">Save</button></div></form>
   <form method="post" action="{{ url_for('expense_delete', eid=e.id) }}" onsubmit="return confirm('Delete this expense?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger">Delete</button></form></details></td></tr>
-{% else %}<tr><td colspan="6" class="mute">No expenses in this month.</td></tr>{% endfor %}</table></div>
-{% endblock %}
+{% else %}<tr><td colspan="6" class="mute">No expenses in this month.</td></tr>{% endfor %}</tbody></table></div>
+</div>{{ menu_js() }}{% endblock %}

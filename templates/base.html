@@ -2,8 +2,9 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}{{ business_name }}{% endblock %}</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-<link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+<link rel="stylesheet" href="{{ url_for('app_css', v=css_ver) }}">
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<script>try{if(localStorage.getItem("xa-side")==="collapsed")document.documentElement.classList.add("side-collapsed")}catch(e){}</script>
 </head><body>
 {% if user %}
 {% set ep = request.endpoint or '' %}
@@ -19,9 +20,9 @@
    else 'inventory' if (ep.startswith('inventory') or ep.startswith('material') or ep == 'suppliers_page' or ep == 'add_usage' or ep == 'delete_usage' or ep.startswith('batch') or ep.startswith('stock_') or (ep.startswith('bulk') and bk == 'inventory'))
    else 'machines' if (ep.startswith('machine') or ep.startswith('log_') or ep.startswith('schedule'))
    else 'expenses' if (ep.startswith('expense') or (ep.startswith('bulk') and bk == 'expenses'))
-   else 'reports' if ep in ('report_page', 'report_export')
+   else 'reports' if ep in ('report_page', 'report_export', 'report_categories', 'report_categories_export')
    else 'tithes' if ep.startswith('tithes')
-   else 'admin' if ep == 'admin_page' else '' %}
+   else 'admin' if ep == 'admin_page' else 'appearance' if ep == 'appearance_page' else '' %}
 {% macro ico(name) %}<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ {
  'dashboard': '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
  'orders': '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
@@ -32,42 +33,52 @@
  'expenses': '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
  'reports': '<path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/>',
  'tithes': '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
+ 'palette': '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.3-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4a4.7 4.7 0 0 0 4.6-4.7C22 6 17.5 2 12 2z"/>',
  'admin': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
  'logout': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
  'calc': '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M12 12h2M16 12h0M8 16h2M12 16h2M16 16h0"/>',
  'online': '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/>',
+ 'collapse': '<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>',
  'menu': '<path d="M3 6h18M3 12h18M3 18h18"/>'}[name]|safe }}</svg>{% endmacro %}
+{% macro item(href, key, icon, label, n=0, tone='') %}<a href="{{ href }}" title="{{ label }}"{% if sec == key %} aria-current="page"{% endif %}>{{ ico(icon) }}<span class="lbl">{{ label }}</span>{% if n %}<span class="badge {{ tone }}" title="{{ n }} {{ 'need attention' if tone == 'alert' else 'open' }}">{{ n if n < 100 else '99+' }}</span>{% endif %}</a>{% endmacro %}
 <div class="shell">
-<aside class="side" id="side">
-  <a class="logo" href="{{ url_for('dashboard') }}">
-  <img src="{{ url_for('static', filename='logo-lettering.png') }}" alt="{{ business_name }}">
-  </a>
+<div class="scrim" onclick="xaDrawer(false)"></div>
+<aside class="side" id="side" aria-label="Main navigation">
+  <div class="side-head"><a class="logo" href="{{ url_for('dashboard') }}" title="{{ business_name }}">
+    <img src="{{ url_for('static', filename='logo-lettering.png') }}" alt="" onerror="this.parentNode.classList.add('nologo')">
+    <span class="mark" aria-hidden="true">{{ (business_name or 'X')[:1]|upper }}</span><span class="bname">{{ business_name }}</span></a></div>
   <nav>
-    <a href="{{ url_for('dashboard') }}"{% if sec == 'dashboard' %} aria-current="page"{% endif %}>{{ ico('dashboard') }}<span>Dashboard</span></a>
-    <a href="{{ url_for('orders') }}"{% if sec == 'orders' %} aria-current="page"{% endif %}>{{ ico('orders') }}<span>Orders</span></a>
-    <a href="{{ url_for('customers') }}"{% if sec == 'customers' %} aria-current="page"{% endif %}>{{ ico('customers') }}<span>Customers</span></a>
-    <a href="{{ url_for('products') }}"{% if sec == 'products' %} aria-current="page"{% endif %}>{{ ico('products') }}<span>Products</span></a>
+    <div class="grp">General</div>
+    {{ item(url_for('dashboard'), 'dashboard', 'dashboard', 'Dashboard') }}
+    {{ item(url_for('orders'), 'orders', 'orders', 'Orders', nav.orders) }}
+    {{ item(url_for('customers'), 'customers', 'customers', 'Customers') }}
+    {{ item(url_for('products'), 'products', 'products', 'Products') }}
     <div class="grp">Online shop</div>
-    <a href="{{ url_for('online_orders') }}"{% if sec == 'on_orders' %} aria-current="page"{% endif %}>{{ ico('online') }}<span>Online orders</span></a>
-    <a href="{{ url_for('online_customers') }}"{% if sec == 'on_customers' %} aria-current="page"{% endif %}>{{ ico('customers') }}<span>Online customers</span></a>
-    <a href="{{ url_for('online_products') }}"{% if sec == 'on_products' %} aria-current="page"{% endif %}>{{ ico('products') }}<span>Online products</span></a>
+    {{ item(url_for('online_orders'), 'on_orders', 'online', 'Online orders', nav.online) }}
+    {{ item(url_for('online_customers'), 'on_customers', 'customers', 'Online customers') }}
+    {{ item(url_for('online_products'), 'on_products', 'products', 'Online products') }}
     <div class="grp">Shop floor</div>
-    <a href="{{ url_for('inventory_page') }}"{% if sec == 'inventory' %} aria-current="page"{% endif %}>{{ ico('inventory') }}<span>Inventory</span></a>
-    <a href="{{ url_for('machines_page') }}"{% if sec == 'machines' %} aria-current="page"{% endif %}>{{ ico('machines') }}<span>Machines</span></a>
+    {{ item(url_for('inventory_page'), 'inventory', 'inventory', 'Inventory', nav.stock, 'alert') }}
+    {{ item(url_for('machines_page'), 'machines', 'machines', 'Machines', nav.maint, 'alert') }}
     {% if user.role == 'admin' %}
     <div class="grp">Business</div>
-    <a href="{{ url_for('expenses_page') }}"{% if sec == 'expenses' %} aria-current="page"{% endif %}>{{ ico('expenses') }}<span>Expenses</span></a>
-    <a href="{{ url_for('cost_per_page') }}"{% if sec == 'cpp' %} aria-current="page"{% endif %}>{{ ico('calc') }}<span>Cost per page</span></a>
-    <a href="{{ url_for('report_page') }}"{% if sec == 'reports' %} aria-current="page"{% endif %}>{{ ico('reports') }}<span>Reports</span></a>
-    <a href="{{ url_for('tithes_page') }}"{% if sec == 'tithes' %} aria-current="page"{% endif %}>{{ ico('tithes') }}<span>Tithes</span></a>
-    <a href="{{ url_for('admin_page') }}"{% if sec == 'admin' %} aria-current="page"{% endif %}>{{ ico('admin') }}<span>Admin</span></a>
+    {{ item(url_for('expenses_page'), 'expenses', 'expenses', 'Expenses') }}
+    {{ item(url_for('cost_per_page'), 'cpp', 'calc', 'Cost per page') }}
+    {{ item(url_for('report_page'), 'reports', 'reports', 'Reports') }}
+    {{ item(url_for('tithes_page'), 'tithes', 'tithes', 'Tithes') }}
+    <div class="grp">System</div>
+    {{ item(url_for('admin_page'), 'admin', 'admin', 'Admin') }}
+    {{ item(url_for('appearance_page'), 'appearance', 'palette', 'Appearance') }}
     {% endif %}
   </nav>
-  <form method="post" action="{{ url_for('logout') }}" class="out"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>{{ ico('logout') }}<span>Log out</span></button></form>
+  <div class="side-foot">
+    <button type="button" class="collapse-btn" onclick="xaCollapse()" aria-pressed="false" title="Collapse sidebar">{{ ico('collapse') }}<span class="lbl">Collapse</span></button>
+    <form method="post" action="{{ url_for('logout') }}" class="out"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="Log out">{{ ico('logout') }}<span class="lbl">Log out</span></button></form>
+  </div>
 </aside>
 <div class="body">
 <header class="top">
-  <button type="button" class="burger" onclick="document.getElementById('side').classList.toggle('open')" aria-label="Menu">{{ ico('menu') }}</button>
+  <button type="button" class="burger" onclick="xaDrawer()" aria-label="Open menu" aria-controls="side" aria-expanded="false">{{ ico('menu') }}</button>
   <span class="sp"></span>
   <a class="who" href="{{ url_for('change_password') }}" title="Change password"><span class="avatar">{{ (user.name or user.username or '?')[:1]|upper }}</span>
     <span><strong>{{ user.name }}</strong><small>{{ user.role|capitalize }}</small></span></a>
@@ -77,5 +88,17 @@
 {% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}<div class="flash {{ cat }}">{{ m }}</div>{% endfor %}{% endwith %}
 {% block content %}{% endblock %}
 </main>
-{% if user %}</div></div>{% endif %}
+{% if user %}</div></div>
+<script>
+function xaDrawer(open){var s=document.getElementById('side'),b=document.querySelector('.burger');if(!s)return;
+  var o=open===undefined?!s.classList.contains('open'):open;s.classList.toggle('open',o);document.body.classList.toggle('drawer-open',o);
+  if(b)b.setAttribute('aria-expanded',o?'true':'false');}
+function xaCollapse(){var r=document.documentElement,c=r.classList.toggle('side-collapsed');
+  try{localStorage.setItem('xa-side',c?'collapsed':'open')}catch(e){}
+  var b=document.querySelector('.collapse-btn');if(b){b.setAttribute('aria-pressed',c?'true':'false');b.title=c?'Expand sidebar':'Collapse sidebar'}}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')xaDrawer(false)});
+document.querySelectorAll('#side nav a').forEach(function(a){a.addEventListener('click',function(){xaDrawer(false)})});
+(function(){var b=document.querySelector('.collapse-btn');if(b&&document.documentElement.classList.contains('side-collapsed')){b.setAttribute('aria-pressed','true');b.title='Expand sidebar'}})();
+</script>
+{% endif %}
 </body></html>

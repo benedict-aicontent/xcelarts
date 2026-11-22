@@ -75,7 +75,7 @@ import re as _re  # noqa: E402
 for url, label in [("/", "Dashboard"), ("/orders", "Orders"), ("/orders/new", "Orders"), ("/customers", "Customers"),
                    ("/customers/new", "Customers"), ("/products", "Products"), ("/admin", "Admin")]:
     body = c.get(url).get_data(as_text=True)
-    marked = _re.findall(r'aria-current="page">(?:<svg.*?</svg>)?<span>([^<]+)</span>', body, _re.S)
+    marked = _re.findall(r'aria-current="page">(?:<svg.*?</svg>)?<span class="lbl">([^<]+)</span>', body, _re.S)
     check("tab highlighted on %s -> %s" % (url, label), marked == [label], marked)
 
 # ---- import real Excel
@@ -123,6 +123,16 @@ for url in ["/", "/orders", "/orders?unpaid=1", "/orders?q=Janet", "/customers",
     rr = c.get(url)
     check("GET " + url, rr.status_code == 200, rr.status_code)
 check("reports excel", c.get("/reports/export?period=month&value=2025-12").data[:2] == b"PK")
+_q = "range=custom&from=2025-11-01&to=2025-12-31"
+_rp = c.get("/reports?" + _q).get_data(as_text=True)
+check("reports new layout: groups, export dropdown, no staff", all(x in _rp for x in ("Business performance", "Sales breakdown", "Costs and expenses", "Inventory and stock", "Online Sales Performance", "Export Report", "CSV \u2013 Online Orders")) and "By staff" not in _rp)
+check("reports range exports", c.get("/reports/export?" + _q).data[:2] == b"PK" and b"Order #" in c.get("/reports/export?fmt=csv&" + _q).data and c.get("/reports/export?fmt=csv_online&" + _q).status_code == 200)
+_cx = db.connect()
+_a = reports.sales_report(_cx, *reports.parse_args({"range": "custom", "from": "2025-11-01", "to": "2025-12-31"})[:2])["summary"]
+_m = [reports.sales_report(_cx, "month", m)["summary"] for m in ("2025-11", "2025-12")]
+check("reports From/To range = sum of its months", abs(_a["all_sales"] - sum(x["all_sales"] for x in _m)) < 0.01 and _a["orders"] == sum(x["orders"] for x in _m))
+_cx.close()
+check("reports bad range does not crash", c.get("/reports?range=custom&from=bad").status_code == 200)
 check("reports csv", b"Order #" in c.get("/reports/export?period=year&value=2025&fmt=csv").data)
 check("tithes excel", c.get("/reports/tithes/export?month=2025-12").data[:2] == b"PK")
 
@@ -166,6 +176,27 @@ rep = reports.sales_report(conn, "month", db.today()[:7])
 check("report includes new order & methods", rep["summary"]["sales"] >= 1600 and {m["method"] for m in rep["by_method"]} >= {"gcash", "cash"})
 check("unpaid report lists it", any(u["order_no"] == o["order_no"] and abs(u["balance"] - 800) < 0.01 for u in rep["unpaid"]))
 
+
+# ---- appearance / central theme
+_css0 = c.get("/app.css")
+check("app.css served with base styles and theme", _css0.status_code == 200 and "--t-brand" in _css0.get_data(as_text=True) and ".side{" in _css0.get_data(as_text=True))
+check("app.css reachable without login", app.test_client().get("/app.css").status_code == 200)
+check("appearance page renders", all(x in c.get("/admin/appearance").get_data(as_text=True) for x in ("Theme presets", "Live preview", "Save appearance", "Reset to default")))
+_fd = {"preset": "custom", "mode": "dark", "brand": "#0A7BC4", "sidebar": "brand", "font": "poppins", "size": "large", "radius": "round", "density": "compact"}
+for _m, _v in (("light", {"bg": "#FAFAFA", "card": "#FFFFFF", "ink": "#111111", "mute": "#555555", "line": "#DDDDDD"}), ("dark", {"bg": "#101010", "card": "#1A1A1A", "ink": "#EEEEEE", "mute": "#AAAAAA", "line": "#333333"})):
+    for _k, _x in _v.items():
+        _fd["%s_%s" % (_m, _k)] = _x
+_fd["light_bg"] = "javascript:evil"   # invalid colour must fall back to the default
+post("/admin/appearance", _fd)
+_css1 = c.get("/app.css").get_data(as_text=True)
+check("theme saved and applied to app.css", "#0A7BC4" in _css1 and "Poppins" in _css1 and "zoom:1.1" in _css1 and "@media all" in _css1 and "--t-bg:#101010" in _css1)
+import theme as _th
+check("invalid colour rejected", _th.clean({"light": {"bg": "javascript:evil"}, "brand": "red", "font": "../x"})["light"]["bg"] == "#F5F6FA" and _th.clean({"brand": "red"})["brand"] == "#E53945" and _th.clean({"font": "../x"})["font"] == "manrope")
+check("every page links the central stylesheet", "/app.css?v=" in c.get("/orders").get_data(as_text=True))
+post("/admin/appearance", {"action": "reset"})
+_css2 = c.get("/app.css").get_data(as_text=True)
+check("reset restores default look", "#E53945" in _css2 and "zoom:" not in _css2 and "Poppins,Inter" not in _css2.split("/* ===== theme")[1])
+
 # ---- staff permissions
 P("/admin/users/new", {"username": "Staff1", "name": "Anna", "password": "temp1234", "role": "staff"})
 c2 = app.test_client()
@@ -178,7 +209,7 @@ with c2.session_transaction() as s:  # login rotates the session; the browser wo
 check("staff forced to change password", c2.get("/orders").status_code == 302)
 c2.post("/account/password", data={"current": "temp1234", "new": "staffpass1", "confirm": "staffpass1", "csrf_token": "t"})
 check("staff can see orders", c2.get("/orders").status_code == 200)
-for url in ["/reports", "/reports/tithes", "/admin", "/products/new"]:
+for url in ["/reports", "/reports/tithes", "/admin", "/admin/appearance", "/products/new"]:
     check("staff blocked from " + url, c2.get(url).status_code == 403)
 body = c2.get("/orders/%d" % oid).get_data(as_text=True)
 check("staff does not see cost/profit", "Profit" not in body and "Save costs" not in body)
@@ -234,6 +265,29 @@ P("/reports/tithes/mark", {"month": "2025-12", "action": "all"})
 check("mark all tithes set aside", reports.tithes_report(conn, "2025-12")["pending"] == 0)
 P("/reports/tithes/mark", {"month": "2025-12", "action": "unmark", "order_id": [reports.tithes_report(conn, "2025-12")["rows"][0]["key"]]})
 check("unmark one", reports.tithes_report(conn, "2025-12")["pending"] != 0)
+
+# ---- tithes: multi-month / yearly range + only-pending view
+ty = reports.tithes_report(conn, "2025-01", "2025-12")
+check("tithes year label + covers month", ty["label"] == "2025" and ty["total"] >= reports.tithes_report(conn, "2025-12")["total"] - 0.01, ty["label"])
+tm = reports.tithes_report(conn, "2025-11", "2025-12")
+check("tithes 2-month range = sum of months", abs(tm["total"] - reports.tithes_report(conn, "2025-11")["total"] - reports.tithes_report(conn, "2025-12")["total"]) < 0.02, tm["label"])
+check("tithes reversed range is swapped", reports.tithes_report(conn, "2025-12", "2025-11")["month"] == "2025-11")
+tp = reports.tithes_report(conn, "2025-11", "2025-12", True)
+check("tithes pending-only lists only unmarked, totals unchanged", all(not r["tithe_set_aside"] for r in tp["rows"]) and abs(tp["total"] - tm["total"]) < 0.01 and abs(tp["shown_tithe"] - tp["pending"]) < 0.02, (len(tp["rows"]), tp["pending"], tp["shown_tithe"]))
+for url in ["/reports/tithes?year=2025", "/reports/tithes?from=2025-11&to=2025-12&pending=1", "/reports/tithes?from=bad"]:
+    check("page ok " + url, c.get(url).status_code == 200)
+check("tithes year excel", c.get("/reports/tithes/export?year=2025&pending=1").data[:2] == b"PK")
+_td = reports.tithes_report(conn, "2025-11-01", "2025-12-31")
+check("tithes From/To dates = same as months", abs(_td["total"] - tm["total"]) < 0.01 and _td["n_all"] == tm["n_all"] and _td["from_date"] == "2025-11-01" and _td["to_date"] == "2025-12-31")
+check("tithes single day is a subset", reports.tithes_report(conn, "2025-12-09", "2025-12-09")["n_all"] <= tm["n_all"])
+_tp = c.get("/reports/tithes?from=2025-11-01&to=2025-12-31&pending=1").get_data(as_text=True)
+check("tithes new layout", all(x in _tp for x in ("Tithes Report", "Tithes allocation", "Financial basis", "Allocation progress", "Export Report", "Export CSV")))
+_csv = c.get("/reports/tithes/export?fmt=csv&from=2025-11-01&to=2025-12-31")
+check("tithes csv export", _csv.status_code == 200 and b"Set aside" in _csv.data and _csv.data.count(b"\n") >= 1)
+check("tithes date export xlsx", c.get("/reports/tithes/export?from=2025-11-01&to=2025-12-31").data[:2] == b"PK")
+check("tithes bad date handled", c.get("/reports/tithes?from=2025-13-45&to=x").status_code == 200)
+P("/reports/tithes/mark", {"from": "2025-11", "to": "2025-12", "pending": "1", "action": "all"})
+check("mark ALL listed over a range clears pending", reports.tithes_report(conn, "2025-11", "2025-12")["pending"] == 0)
 path = db.backup_database(conn)
 check("backup created & readable", os.path.getsize(path) > 10000 and db.connect(path).execute("SELECT COUNT(*) FROM orders").fetchone()[0] > 1000)
 conn.close()
@@ -649,7 +703,12 @@ rep = reports.sales_report(conn, "month", db.today()[:7])
 check("report has separate online block", rep["online"]["summary"]["sales"] >= 300 and "<svg" in rep["online"]["trend_svg"])
 check("whole-business sales = shop + online", abs(rep["summary"]["all_sales"] - rep["summary"]["sales"] - rep["summary"]["online_sales"]) < 0.01)
 check("reports page renders online visuals", b"Online sales" in c.get("/reports").data and b"<svg" in c.get("/reports").data)
-check("dashboard shows online card", b"Online shop" in c.get("/").data)
+_dash = c.get("/").get_data(as_text=True)
+check("dashboard has KPI cards, both channel charts, action center, recent orders",
+      all(x in _dash for x in ("Sales Today", "Collected Today", "Outstanding Balance", "Active Production", "Walk-in orders", "Online orders", "Action Center", "Recent orders")))
+check("tithes banner is gone from dashboard", "Tithes report is ready" not in _dash)
+for q in ("range=today", "range=7", "range=month", "range=custom&from=2025-01-01&to=2025-01-31", "range=custom&from=bad"):
+    check("dashboard range " + q, c.get("/?" + q).status_code == 200)
 import io as _io, openpyxl as _ox  # noqa: E402
 _wb = _ox.load_workbook(_io.BytesIO(c.get("/reports/export?period=month&value=" + db.today()[:7]).data))
 check("excel export has online sheets", {"Online By Platform", "Online By Product", "Online Orders"} <= set(_wb.sheetnames), _wb.sheetnames)
@@ -1066,3 +1125,25 @@ check("reset gives Cost per page items fresh low codes", conn.execute("SELECT CO
 
 print("\n%d failures" % len(fails), fails)
 sys.exit(1 if fails else 0)
+
+# ---- sidebar: groups, order, badges, collapse hooks
+body = c.get("/").get_data(as_text=True)
+grps = _re.findall(r'<div class="grp">([^<]+)</div>', body)
+check("sidebar groups General/Online shop/Shop floor/Business/System", grps == ["General", "Online shop", "Shop floor", "Business", "System"], grps)
+check("Admin sits under System", body.index('<div class="grp">System</div>') < body.index('>Admin</span>'))
+check("sidebar has collapse + drawer hooks", "xaCollapse" in body and "xaDrawer" in body and 'class="scrim"' in body)
+check("staff sidebar hides Business/System", not any(x in c2.get("/").get_data(as_text=True) for x in ('>Business<', '>System<')))
+
+# ---- order detail redesign + classic pages
+for _u, _needles in (("/orders/%d" % reports.tithes_report(conn, "2025-12")["rows"][0]["id"] if False else "/customers", ("Customers", "Export")),):
+    pass
+_o = conn.execute("SELECT id FROM orders ORDER BY id DESC LIMIT 1").fetchone()["id"]
+_od = c.get("/orders/%d" % _o).get_data(as_text=True)
+check("order detail new layout", all(x in _od for x in ("Order Items", "Materials Used", "Payments", "Total", "Balance")))
+_oo = conn.execute("SELECT id FROM online_orders ORDER BY id DESC LIMIT 1").fetchone()
+if _oo:
+    _ood = c.get("/online/orders/%d" % _oo["id"]).get_data(as_text=True)
+    check("online order detail new layout", all(x in _ood for x in ("Order Items", "Materials Used", "Payments", "Total")))
+for _u in ("/customers", "/online/customers", "/machines", "/expenses", "/suppliers", "/cost-per-page", "/products/new", "/online/products/new", "/orders/new", "/online/orders/new", "/inventory/new", "/machines/new", "/customers/new"):
+    check("classic page renders " + _u, c.get(_u).status_code == 200)
+check("customers has Export dropdown", "Export" in c.get("/customers").get_data(as_text=True))

@@ -165,7 +165,7 @@ def register(app, get_db, admin_required, fnum, money):
                     conn.execute("DELETE FROM online_order_items WHERE order_id=?", (oid,))
                 else:
                     oid = conn.execute("INSERT INTO online_orders(customer_id,platform,platform_order_id,invoice_no,order_date,"
-                                       "discount,notes,status,staff_id) VALUES(?,?,?,?,?,?,?,'Confirmed',?)",
+                                       "discount,notes,status,staff_id,materials_deducted) VALUES(?,?,?,?,?,?,?,'Confirmed',?,0)",
                                        fields + (g.user["id"],)).lastrowid
                 for n, i in enumerate(items):
                     cost = i["cost"] if admin else (old[n]["cost"] if n < len(old) else 0)
@@ -235,8 +235,14 @@ def register(app, get_db, admin_required, fnum, money):
                     flash("Stock deducted: " + "; ".join(used) + ".", "ok")
                 if short:
                     flash("Not enough recorded stock for: %s. Stock now shows negative - check the count." % ", ".join(short), "warn")
+                norec = [r["n"] for r in conn.execute(
+                    "SELECT DISTINCT COALESCE(p.name, i.description) n FROM online_order_items i LEFT JOIN online_products p ON p.id=i.product_id "
+                    "WHERE i.order_id=? AND (i.product_id IS NULL OR i.product_id NOT IN (SELECT product_id FROM online_product_materials))", (oid,))]
+                if norec:
+                    flash("No materials recipe for: %s. Add the product in Cost per page (or add its materials by hand), "
+                          "otherwise ink and electricity are not counted." % ", ".join(norec), "warn")
                 if skipped:
-                    flash("This order already has materials added by hand, so the recipes were not deducted again.", "warn")
+                    flash("Already added by hand, so not added again: %s." % ", ".join(skipped), "warn")
             db.audit(conn, g.user["id"], "online_status", "%s: %s -> %s" % (o["order_no"], o["status"], to))
             conn.commit()
         return redirect(url_for("online_order_detail", oid=oid))

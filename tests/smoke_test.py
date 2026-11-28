@@ -1123,6 +1123,50 @@ _rd.reset(conn)
 check("reset gives Cost per page items fresh low codes", conn.execute("SELECT COUNT(*) FROM materials m JOIN cpp_items i ON i.material_id=m.id WHERE m.code='M0291'").fetchone()[0] == 0
       and conn.execute("SELECT COUNT(*) FROM materials").fetchone()[0] == conn.execute("SELECT COUNT(*) FROM cpp_items").fetchone()[0])
 
+# ---- Calculator: quotations, multi-machine costing, heat/mug press maths, delete
+import calc  # noqa: E402
+import json as _json  # noqa: E402
+check("calculator page renders for admin", c.get("/calculator").status_code == 200)
+check("calculator page renders for staff", c2.get("/calculator").status_code == 200)
+check("saved quotes page renders", c.get("/calculator/quotes").status_code == 200)
+check("sidebar has Calculator", ">Calculator<" in c.get("/").get_data(as_text=True))
+_pr = [m for m in calc.machines_payload(conn)["presses"]]
+_hp = next((m for m in _pr if "heat" in m["name"].lower()), None)
+check("heat press is offered as a press machine", _hp is not None and _hp["watts"] == 1800)
+_rate = calc.machines_payload(conn)["rate"]
+_exp = 1.8 * 0.6 * (1 / 60 + (8 / 60) / 10) * _rate
+check("press cost = kW x heater share x (press time + warm-up share) x rate", abs(calc.press_cost(1800, 60, 8, 1, 10, _rate) - _exp) < 1e-9)
+check("press warm-up is shared between the pieces (10 pieces cost less than 1)", calc.press_cost(1800, 60, 8, 1, 10, _rate) < calc.press_cost(1800, 60, 8, 1, 1, _rate))
+_it = calc.clean_item({"name": "Shirt", "qty": 10, "pm": "margin", "val": 40, "fee": 0,
+                       "mats": [{"id": 0, "name": "Blank shirt", "unit": "pc", "cost": 60, "qty": 1}], "lines": [], "others": [{"label": "Layout", "amount": 10}]})
+_pp = calc.item_price(_it)
+check("margin pricing: cost 70 at 40% margin = 116.67, profit 46.67", abs(_pp["price"] - 116.67) < 0.005 and abs(_pp["margin"] - 40) < 0.1, _pp)
+_it["pm"], _it["val"] = "markup", 40
+check("markup pricing: cost 70 + 40% = 98", abs(calc.item_price(_it)["price"] - 98) < 0.005)
+_it["pm"], _it["val"], _it["fee"] = "price", 100, 10
+_pf = calc.item_price(_it)
+check("target price with 10% platform fee: profit = 100 - 10 - 70 = 20", abs(_pf["profit"] - 20) < 0.005 and abs(_pf["fee"] - 10) < 0.005, _pf)
+_it["pm"], _it["val"], _it["fee"] = "margin", 95, 10
+check("margin + fee of 100% or more gives no price", calc.item_price(_it)["ok"] is False)
+_body = {"customer": "Maria", "valid_until": "2026-12-31", "notes": "50% down", "discount": 5,
+         "items": [{"name": "Shirt", "qty": 10, "pm": "margin", "val": 40, "fee": 0, "platform": "Walk-in",
+                    "mats": [{"id": 0, "name": "Blank shirt", "unit": "pc", "cost": 60, "qty": 1}], "lines": [], "others": [{"label": "Layout", "amount": 10}]},
+                   {"name": "Mug", "qty": 2, "pm": "price", "val": 150, "fee": 0, "mats": [], "lines": [], "others": []}]}
+r = c.post("/calculator/save", data=_json.dumps(_body), content_type="application/json", headers={"X-CSRF-Token": csrf()})
+_j = r.get_json() or {}
+check("quotation saves with a QT number", r.status_code == 200 and str(_j.get("no", "")).startswith("QT-"), r.data[:200])
+_q = calc.load_quote(conn, _j.get("id", 0))
+check("server recomputes total: 10 x 116.67 + 2 x 150 - 5 discount", _q and abs(_q["total"] - (1166.7 + 300 - 5)) < 0.005, _q and _q["total"])
+_pt = c.get("/calculator/quotes/%d/print" % _j["id"]).get_data(as_text=True)
+check("printed quotation shows items and total but no cost or profit", "Shirt" in _pt and "QT-" in _pt and not any(w in _pt.lower() for w in ("profit", "markup", "unit cost", "margin")))
+_pdf = c.get("/calculator/quotes/%d/pdf" % _j["id"])
+check("quotation PDF downloads", _pdf.status_code == 200 and _pdf.data[:4] == b"%PDF")
+r = c.post("/calculator/save", data=_json.dumps({"id": _j["id"], "customer": "Maria S", "items": _body["items"][:1]}), content_type="application/json", headers={"X-CSRF-Token": csrf()})
+check("saving again updates the same quote", r.status_code == 200 and r.get_json()["no"] == _j["no"] and calc.load_quote(conn, _j["id"])["customer"] == "Maria S")
+check("save refuses a missing CSRF token", c.post("/calculator/save", data="{}", content_type="application/json").status_code == 400)
+r = P("/calculator/quotes/%d/delete" % _j["id"])
+check("saved quotation can be deleted", calc.load_quote(conn, _j["id"]) is None)
+
 print("\n%d failures" % len(fails), fails)
 sys.exit(1 if fails else 0)
 

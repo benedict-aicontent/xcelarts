@@ -325,6 +325,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_oc_code ON online_customers(code);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_op_code ON online_products(code);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_oo_no ON online_orders(order_no);
 CREATE INDEX IF NOT EXISTS ix_moves_online ON stock_moves(online_order_id);
+CREATE TABLE IF NOT EXISTS calc_presses(      -- Calculator: power figures of heat presses, mug presses, laminators ...
+  machine_id INTEGER PRIMARY KEY REFERENCES machines(id) ON DELETE CASCADE,
+  watts REAL NOT NULL DEFAULT 0, duty_pct REAL NOT NULL DEFAULT 60, warmup_min REAL NOT NULL DEFAULT 8);
+CREATE TABLE IF NOT EXISTS calc_quotes(       -- Calculator: saved quotations (a snapshot of the screen as JSON)
+  id INTEGER PRIMARY KEY, quote_no TEXT NOT NULL UNIQUE, customer TEXT, valid_until TEXT, notes TEXT,
+  discount REAL NOT NULL DEFAULT 0, total REAL NOT NULL DEFAULT 0, n_items INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL,
+  created_by INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cpp_machines(      -- printers that take part in Cost per page
   machine_id INTEGER PRIMARY KEY REFERENCES machines(id),
   enabled INTEGER NOT NULL DEFAULT 1,
@@ -700,6 +707,10 @@ def _migrate(conn):
         conn.execute("ALTER TABLE online_orders ADD COLUMN materials_deducted INTEGER NOT NULL DEFAULT 1")  # old orders: never auto-deduct
         conn.execute("UPDATE online_orders SET materials_deducted=1")
         conn.execute("UPDATE online_orders SET materials_deducted=0 WHERE status='Confirmed'")
+    # databases made before this column existed keep its old DEFAULT 1, so orders created since were never auto-costed:
+    # a Confirmed order with no stock lines has had nothing taken yet, so let it be costed when it goes In Production
+    conn.execute("UPDATE online_orders SET materials_deducted=0 WHERE status='Confirmed' AND materials_deducted=1 "
+                 "AND NOT EXISTS (SELECT 1 FROM stock_moves s WHERE s.online_order_id=online_orders.id)")
     if "sort_order" not in _columns(conn, "online_products"):  # start from the order people already saw (A-Z)
         conn.execute("ALTER TABLE online_products ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
         for i, r in enumerate(conn.execute("SELECT id FROM online_products ORDER BY category COLLATE NOCASE, name COLLATE NOCASE").fetchall(), 1):

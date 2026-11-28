@@ -107,3 +107,99 @@ def receipt_pdf(ctx, logo_path=None):
         pg.text(x, sy + 3 * mm, label, 6.5, False, "center")
     pg.text(W / 2, H - 6 * mm, "Acknowledgement of payment received. Not an official BIR invoice.", 6, False, "center", grey)
     return pdfmini.build([pg], title=p["ar_no"] or "Receipt")
+
+
+def quote_pdf(ctx, logo_path=None):
+    """A4 quotation. Shows items, quantity, price and total only: never cost or profit. Several pages if there are many items."""
+    mm = 72 / 25.4
+    W, H = 210 * mm, 297 * mm
+    L, R = 16 * mm, W - 16 * mm
+    q, biz, rows = ctx["q"], ctx["biz"], ctx["rows"]
+    navy, grey = (0.12, 0.23, 0.37), (0.45, 0.45, 0.45)
+    pages = []
+
+    def head(first):
+        pg = pdfmini.Page(W, H)
+        pages.append(pg)
+        y = 16 * mm
+        if not first:
+            pg.text(L, y, "%s (continued)" % q["no"], 9, True)
+            return pg, y + 8 * mm
+        tx = L
+        logo = pdfmini.load_png_small(logo_path) if logo_path else None
+        if logo:
+            pg.image(L, y - 3 * mm, 18 * mm, 18 * mm, logo)
+            tx = L + 22 * mm
+        pg.text(tx, y + 3 * mm, biz["business_name"][:50], 15, True)
+        yy = y + 8 * mm
+        for line in (biz["business_address"], biz["business_contact"],
+                     ("TIN: %s  |  NON-VAT" % biz["business_tin"]) if biz["business_tin"] else "NON-VAT"):
+            if line:
+                pg.text(tx, yy, pdfmini.wrap(line, R - tx, 8)[0], 8, False, "left", grey)
+                yy += 3.6 * mm
+        y = max(yy, y + 18 * mm) + 5 * mm
+        pg.text(R, 19 * mm, "QUOTATION", 16, True, "right", navy)
+        pg.text(R, 25 * mm, q["no"], 10, True, "right")
+        pg.line(L, y, R, y, 0.8, navy)
+        y += 6 * mm
+        for a, b, c, d in (("Prepared for", q["customer"] or "-", "Date", (q["created_at"] or "")[:10]),
+                           ("Valid until", q["valid_until"] or "-", "Quote no.", q["no"])):
+            pg.text(L, y, a, 8, False, "left", grey)
+            pg.text(L + 26 * mm, y, b[:40], 9, True)
+            pg.text(R - 52 * mm, y, c, 8, False, "left", grey)
+            pg.text(R - 34 * mm, y, d, 9)
+            y += 5 * mm
+        return pg, y + 3 * mm
+
+    def th(pg, y):
+        pg.rect(L, y - 3.4 * mm, R - L, 6 * mm, navy)
+        pg.text(L + 2 * mm, y, "Item", 8.5, True, "left", (1, 1, 1))
+        for x, t in ((R - 72 * mm, "Qty"), (R - 40 * mm, "Unit price"), (R - 2 * mm, "Amount")):
+            pg.text(x, y, t, 8.5, True, "right", (1, 1, 1))
+        return y + 6.2 * mm
+
+    pg, y = head(True)
+    y = th(pg, y)
+    for r in rows:
+        lines = pdfmini.wrap(r["name"], R - L - 90 * mm, 9)[:3]
+        need = len(lines) * 4.2 * mm + 2 * mm
+        if y + need > H - 62 * mm:
+            pg, y = head(False)
+            y = th(pg, y)
+        pg.text(R - 72 * mm, y, "%g" % r["qty"], 9, False, "right")
+        pg.text(R - 40 * mm, y, "{:,.2f}".format(r["price"]), 9, False, "right")
+        pg.text(R - 2 * mm, y, "{:,.2f}".format(r["amount"]), 9, False, "right")
+        for ln in lines:
+            pg.text(L + 2 * mm, y, ln, 9)
+            y += 4.2 * mm
+        pg.line(L, y - 2.6 * mm, R, y - 2.6 * mm, 0.25, (0.82, 0.82, 0.82))
+        y += 1.2 * mm
+    if y > H - 62 * mm:
+        pg, y = head(False)
+    y += 2 * mm
+    tx = R - 70 * mm
+
+    def trow(label, val, bold=False, size=9):
+        nonlocal y
+        pg.text(tx, y, label, size, bold)
+        pg.text(R - 2 * mm, y, val, size, bold, "right")
+        y += 5.4 * mm
+    trow("Subtotal", "PHP {:,.2f}".format(ctx["sub"]))
+    if q["discount"]:
+        trow("Discount", "-PHP {:,.2f}".format(q["discount"]))
+    pg.line(tx, y - 3.8 * mm, R, y - 3.8 * mm, 0.6)
+    trow("TOTAL", "PHP {:,.2f}".format(ctx["total"]), True, 11)
+    if ctx["dp_pct"]:
+        trow("Down payment (%g%%)" % ctx["dp_pct"], "PHP {:,.2f}".format(ctx["dp"]), False, 8.5)
+    if q["notes"]:
+        y += 3 * mm
+        pg.text(L, y, "Notes / terms", 8.5, True)
+        y += 4.4 * mm
+        for para in q["notes"].splitlines():
+            for ln in pdfmini.wrap(para, R - L, 8.5) if para.strip() else [""]:
+                if y > H - 14 * mm:
+                    pg, y = head(False)
+                pg.text(L, y, ln, 8.5)
+                y += 4 * mm
+    pages[-1].text(W / 2, H - 9 * mm, "This quotation is not an official BIR invoice. Prices in Philippine pesos.", 7, False, "center", grey)
+    return pdfmini.build(pages, title=q["no"])

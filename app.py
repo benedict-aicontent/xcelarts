@@ -22,6 +22,7 @@ import bulk
 import export
 import inventory
 import cpp
+import calc
 import dashboard as dash
 import maintenance
 import online
@@ -290,6 +291,7 @@ def create_app(data_dir=None, start_background=False):
         return redirect(url_for("cost_per_page"))
 
     online.register(app, get_db, admin_required, fnum, lambda v: "{:,.2f}".format(v or 0))
+    calc.register(app, get_db, fnum, lambda v: "{:,.2f}".format(v or 0))
 
     # ------------------------------------------------------------ auth
     @app.route("/login", methods=["GET", "POST"])

@@ -1,0 +1,349 @@
+{% extends "base.html" %}{% block title %}Calculator{% endblock %}
+{% block content %}
+<div class="sk calc" id="calc">
+  <div class="cl-head">
+    <div class="cl-title"><h1>Calculator</h1><span class="dsub">Price a custom job or a new product before it becomes an order.</span></div>
+    <div class="pg-actions">
+      <a class="obtn" href="{{ url_for('calc_quotes') }}">Saved quotes <span class="cl-n">{{ n_quotes }}</span></a>
+      <button type="button" class="obtn" id="bNew">New</button>
+      <button type="button" class="obtn" id="bPrint">Print / PDF</button>
+      <button type="button" class="obtn primary" id="bSave">Save quote</button>
+    </div>
+  </div>
+  <div class="cl-info" id="clInfo" role="status" data-default="Costs come from your Inventory prices and Cost per page rates. Nothing here is added to orders or stock.">Costs come from your Inventory prices and Cost per page rates. Nothing here is added to orders or stock.</div>
+
+  <div class="cl-grid">
+    <!-- 1 / QUOTATION -->
+    <section class="cl-card cl-q" aria-label="Quotation">
+      <div class="cl-ch"><h2>Quotation</h2><span class="cl-no" id="qNo">New quote</span></div>
+      <label class="cl-f">Customer name<input id="qCust" list="custList" autocomplete="off" maxlength="120"></label>
+      <label class="cl-f">Valid until<input type="date" id="qValid"></label>
+      <div class="cl-ch cl-ch2"><h2>Items <span class="cl-n" id="iCount"></span></h2><button type="button" class="obtn sm" id="bAddItem">+ Add item</button></div>
+      <div class="cl-list" id="itemList" aria-label="Quotation items"></div>
+      <div class="cl-tot">
+        <div><span>Subtotal</span><b id="qSub"></b></div>
+        <div><span>Discount</span><input id="qDisc" type="number" min="0" step="any" value="0" aria-label="Discount"></div>
+        <div class="dp"><span>Down payment</span><input id="qDp" readonly tabindex="-1" aria-label="Down payment"></div>
+        <div class="big"><span>Quote total</span><b id="qTotal"></b></div>
+      </div>
+      <label class="cl-f">Notes / terms (printed)<textarea id="qNotes" rows="2" maxlength="2000"></textarea></label>
+    </section>
+
+    <!-- 2 / COSTING -->
+    <section class="cl-card cl-c" aria-label="Product costing">
+      <div class="cl-r1">
+        <label class="cl-f grow">Product or job name<input id="iName" maxlength="120"></label>
+        <label class="cl-f qty">Quantity<input id="iQty" type="number" min="0" step="any"></label>
+      </div>
+
+      <div class="cl-sech"><h3>Materials from Inventory</h3>
+        <input id="matPick" list="matList" placeholder="Search Inventory and add..." autocomplete="off" aria-label="Add material"></div>
+      <div class="cl-mat" id="matWrap">
+        <table class="cl-mt"><thead><tr><th>Material</th><th class="r">Unit cost</th><th class="r">Qty / unit</th><th class="r">Cost</th><th></th></tr></thead>
+          <tbody id="matBody"></tbody></table>
+        <div class="cl-empty" id="matEmpty">No materials yet. Search Inventory above to add paper, blanks, mugs, packaging...</div>
+      </div>
+
+      <div class="cl-sech"><h3>Machines <small>ink, toner and electricity</small></h3>
+        <select id="macPick" aria-label="Add machine"><option value="">+ Add machine...</option></select></div>
+      <div class="cl-lines" id="macLines"></div>
+
+      <div class="cl-sech"><h3>Other costs <small>labour, outsourcing, delivery, packaging</small></h3>
+        <button type="button" class="obtn sm" id="bAddOther">+ Add cost</button></div>
+      <div class="cl-lines" id="othLines"></div>
+
+      <div class="cl-sum"><span>Cost per unit</span><span class="cl-chips" id="cChips"></span><b id="cUnit"></b></div>
+    </section>
+
+    <!-- 3 / PRICING -->
+    <section class="cl-card cl-p" aria-label="Pricing">
+      <div class="cl-ch"><h2>Price this item</h2></div>
+      <div class="cl-seg" id="pmSeg" role="group" aria-label="Pricing method">
+        <button type="button" data-m="margin">Margin %</button><button type="button" data-m="markup">Markup %</button><button type="button" data-m="price">Target price</button></div>
+      <div class="cl-f2">
+        <label class="cl-f"><span id="vLabel">Profit margin (% of price)</span><input type="number" id="vVal" min="0" step="any"></label>
+        <label class="cl-f">Platform fee % (optional)<input type="number" id="vFee" min="0" max="99" step="any"></label>
+      </div>
+      <div class="cl-plat" id="platSeg" role="group" aria-label="Sell on"></div>
+      <div class="cl-price"><small>Selling price per unit</small><b id="pPrice"></b><small id="pNote"></small></div>
+      <div class="cl-kpis">
+        <div><small>Cost per unit</small><b id="kCost"></b></div>
+        <div><small>Platform fee</small><b id="kFee"></b></div>
+        <div><small>Profit per unit</small><b id="kProfit"></b></div>
+        <div><small>Profit margin</small><b id="kMargin"></b></div>
+        <div><small>Markup on cost</small><b id="kMarkup"></b></div>
+        <div><small>Line total (x qty)</small><b id="kTotal"></b></div>
+      </div>
+      <p class="cl-note">Margin = profit / price. Markup = profit / cost. The margin is what you keep after the platform fee. Tithes are not deducted here.</p>
+      <p class="cl-note cl-note2">The printed quotation shows only item, quantity, price and total. Cost and profit are never printed.</p>
+    </section>
+  </div>
+</div>
+
+<datalist id="custList"></datalist>
+<datalist id="matList"></datalist>
+
+<dialog id="pressDlg" class="cl-dlg sk">
+  <form method="dialog" id="pressForm">
+    <h2 id="pressTitle">Press settings</h2>
+    <p class="cl-note" style="margin-top:0">How much electricity this machine uses. Used for every quotation that includes it.</p>
+    <label class="cl-f">Power (watts)<input type="number" id="pWatts" min="0" max="20000" step="any"></label>
+    <label class="cl-f">Heater on (% of the time)<input type="number" id="pDuty" min="1" max="100" step="any"></label>
+    <label class="cl-f">Warm-up (minutes per heat-up)<input type="number" id="pWarm" min="0" max="240" step="any"></label>
+    <p class="cl-note" id="pPreview"></p>
+    <div class="cl-dact"><button type="button" class="obtn" id="pCancel">Cancel</button><button type="submit" class="obtn primary" id="pSave" value="ok">Save</button></div>
+  </form>
+</dialog>
+
+<script type="application/json" id="boot">{{ boot|tojson }}</script>
+<input type="hidden" id="csrfTok" value="{{ csrf_token() }}">
+<script>
+(function(){
+"use strict";
+var B=JSON.parse(document.getElementById('boot').textContent);
+var $=function(id){return document.getElementById(id)};
+var peso=function(n){return '₱'+(n||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+var num=function(v){var x=parseFloat(v);return isFinite(x)?x:0};
+var r2=function(x){return Math.round(x*100)/100};
+var MATS={},PR={},PS={};
+B.materials.forEach(function(m){MATS[m.id]=m});
+B.machines.printers.forEach(function(m){PR[m.id]=m});
+B.machines.presses.forEach(function(m){PS[m.id]=m});
+var RATE=B.machines.rate,COV=B.machines.cov;
+var S={id:null,no:'',customer:'',valid:B.valid_default,notes:'',discount:0,items:[]},cur=0,dirty=false;
+
+function newItem(n){return {name:'Item '+n,qty:1,pm:'margin',val:40,fee:0,platform:'Walk-in',mats:[],lines:[],others:[]}}
+
+/* ---- costing (same formulas as calc.py) ---- */
+function lineCost(l){
+  if(l.type==='press'){var p=PS[l.machine_id];if(!p)return l.cost||0;
+    return p.watts/1000*(p.duty/100)*(Math.max(l.minutes,0)/60+(p.warm/60)/Math.max(l.batch,1))*RATE;}
+  var r=PR[l.machine_id];if(!r)return l.cost||0;
+  if(r.laser)return l.pages*(r.toner+r.drum+r.elec);
+  var ink=l.mode==='color'?r.ink_color*(COV[l.cov]==null?1:COV[l.cov]):r.ink_bw;
+  return l.pages*(ink+r.elec);
+}
+function sum(a,f){var t=0;a.forEach(function(x){t+=f(x)});return t}
+function parts(i){return {m:sum(i.mats,function(m){return m.cost*m.qty}),l:sum(i.lines,function(l){return l.cost}),o:sum(i.others,function(o){return o.amount})}}
+function itemCost(i){var p=parts(i);return p.m+p.l+p.o}
+function calcItem(i){
+  var cost=itemCost(i),f=i.fee/100,v=i.val,p;
+  if(i.pm==='price')p=v;
+  else if(i.pm==='markup')p=f<0.9999?cost*(1+v/100)/(1-f):null;
+  else{var d=1-f-v/100;p=d>0.0001?cost/d:null}
+  var ok=p!==null;p=ok?r2(p):0;
+  var fee=r2(p*f),profit=r2(p-fee-cost);
+  return {ok:ok,cost:cost,price:p,fee:fee,profit:profit,margin:p?profit/p*100:0,markup:cost?profit/cost*100:0};
+}
+
+/* ---- small helpers ---- */
+function say(msg,kind){var e=$('clInfo');e.textContent=msg;e.className='cl-info '+(kind||'');clearTimeout(say.t);
+  say.t=setTimeout(function(){e.textContent=e.getAttribute('data-default');e.className='cl-info'},6000)}
+function mark(){dirty=true}
+function curItem(){return S.items[cur]}
+function fnum(n){return (Math.round(n*10000)/10000).toString()}
+function feeMem(){try{return JSON.parse(localStorage.getItem('xa-calc-fee')||'{}')}catch(e){return {}}}
+function feeSave(p,v){try{var m=feeMem();m[p]=v;localStorage.setItem('xa-calc-fee',JSON.stringify(m))}catch(e){}}
+
+/* ---- drawing ---- */
+function drawItems(){
+  var box=$('itemList'),top=box.scrollTop;
+  box.innerHTML=S.items.map(function(it,k){var c=calcItem(it);
+    return '<div class="cl-it'+(k===cur?' on':'')+'" data-k="'+k+'" tabindex="0" role="button" aria-label="Select '+esc(it.name)+'">'+
+      '<div class="t"><b>'+esc(it.name||'Untitled')+'</b><small>'+fnum(it.qty)+' × '+peso(c.price)+'</small></div>'+
+      '<div class="a">'+peso(it.qty*c.price)+'<small class="'+(c.profit>=0?'good':'bad')+'">'+(c.ok?c.margin.toFixed(0)+'% margin':'no price')+'</small></div>'+
+      '<button type="button" class="x" data-del="'+k+'" title="Delete this item" aria-label="Delete '+esc(it.name)+'">&times;</button></div>';
+  }).join('');
+  box.scrollTop=top;
+  $('iCount').textContent=S.items.length+(S.items.length===1?' line':' lines');
+  var sub=sum(S.items,function(it){return it.qty*calcItem(it).price}),d=Math.min(num($('qDisc').value),sub);
+  $('qSub').textContent=peso(sub);$('qTotal').textContent=peso(sub-d);
+  $('qDp').value=B.down_pct+'% ('+peso((sub-d)*B.down_pct/100)+')';
+}
+function matRow(m,k){var mm=MATS[m.id];
+  return '<tr data-k="'+k+'"><td><div class="nm">'+esc(m.name)+'</div><small>'+esc(m.unit)+(mm?'':' · no longer in Inventory')+'</small></td>'+
+   '<td><input class="num" data-f="cost" type="number" min="0" step="any" value="'+fnum(m.cost)+'" aria-label="Unit cost"></td>'+
+   '<td><input class="num" data-f="qty" type="number" min="0" step="any" value="'+fnum(m.qty)+'" aria-label="Quantity per unit"></td>'+
+   '<td class="r" data-c="m">'+peso(m.cost*m.qty)+'</td><td><button type="button" class="x" data-del="'+k+'" title="Remove" aria-label="Remove material">&times;</button></td></tr>';
+}
+function drawMats(){var i=curItem();
+  $('matBody').innerHTML=i.mats.map(matRow).join('');
+  $('matEmpty').style.display=i.mats.length?'none':'';
+}
+function opt(v,t,s){return '<option value="'+v+'"'+(s?' selected':'')+'>'+t+'</option>'}
+function lineRow(l,k){
+  if(l.type==='press'){var p=PS[l.machine_id];
+    return '<div class="cl-ln" data-k="'+k+'"><div class="nm"><b>'+esc(p?p.name:'(machine not available)')+'</b>'+
+      '<small>'+(p?p.watts+' W · on '+p.duty+'% · warm-up '+p.warm+' min':'saved cost kept')+'</small></div>'+
+      '<label class="mini" title="Minutes the piece is under the press">Min / unit<input class="num" data-f="minutes" type="number" min="0" step="any" value="'+fnum(l.minutes)+'"></label>'+
+      '<label class="mini" title="How many pieces you press for each heat-up (the warm-up is shared between them)">Units / heat-up<input class="num" data-f="batch" type="number" min="1" step="any" value="'+fnum(l.batch)+'"></label>'+
+      '<span class="g">'+(p?'<button type="button" class="obtn sm" data-gear="'+k+'" title="Edit watts, heater time and warm-up">Settings</button>':'')+'</span>'+
+      '<div class="c" data-c="l">'+peso(l.cost)+'</div><button type="button" class="x" data-del="'+k+'" title="Remove" aria-label="Remove machine">&times;</button></div>';}
+  var r=PR[l.machine_id];
+  return '<div class="cl-ln" data-k="'+k+'"><div class="nm"><b>'+esc(r?r.name:'(machine not available)')+'</b><small>'+(r?(r.laser?'Laser printer':'Inkjet printer')+' · ink + electricity':'saved cost kept')+'</small></div>'+
+    '<label class="mini">Mode<select data-f="mode"'+(r&&r.laser?' disabled':'')+'>'+opt('color','Colour',l.mode==='color')+opt('bw','Black and white',l.mode==='bw')+'</select></label>'+
+    '<label class="mini">Coverage<select data-f="cov"'+((r&&r.laser)||l.mode==='bw'?' disabled':'')+'>'+opt('text','Text / light',l.cov==='text')+opt('graphics','Graphics (normal)',l.cov==='graphics')+opt('photo','Photo / full page',l.cov==='photo')+'</select></label>'+
+    '<label class="mini">Pages / unit<input class="num" data-f="pages" type="number" min="0" step="any" value="'+fnum(l.pages)+'"></label>'+
+    '<div class="c" data-c="l">'+peso(l.cost)+'</div><button type="button" class="x" data-del="'+k+'" title="Remove" aria-label="Remove machine">&times;</button></div>';
+}
+function drawLines(){var i=curItem();
+  $('macLines').innerHTML=i.lines.length?i.lines.map(lineRow).join(''):'<div class="cl-empty sm">No machine yet. Add the printer or press this job uses.</div>';
+  $('macLines').classList.toggle('pr',false);
+}
+function drawOthers(){var i=curItem();
+  $('othLines').innerHTML=i.others.length?i.others.map(function(o,k){
+    return '<div class="cl-ot" data-k="'+k+'"><input data-f="label" value="'+esc(o.label)+'" placeholder="What is it for?" aria-label="Cost description" maxlength="80">'+
+      '<input class="num" data-f="amount" type="number" min="0" step="any" value="'+fnum(o.amount)+'" aria-label="Amount per unit"><button type="button" class="x" data-del="'+k+'" title="Remove" aria-label="Remove cost">&times;</button></div>'}).join(''):
+    '<div class="cl-empty sm">None.</div>';
+}
+function drawPrice(){var i=curItem(),c=calcItem(i);
+  document.querySelectorAll('#pmSeg button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-m')===i.pm)});
+  $('vLabel').textContent={margin:'Profit margin (% of price)',markup:'Markup (% on cost)',price:'Target price (per unit)'}[i.pm];
+  $('vVal').value=fnum(i.val);$('vFee').value=fnum(i.fee);
+  $('platSeg').innerHTML=B.platforms.map(function(p){return '<button type="button" data-p="'+p+'" class="'+(p===i.platform?'on':'')+'">'+p+'</button>'}).join('');
+  refresh();
+}
+function drawName(){var i=curItem();$('iName').value=i.name;$('iQty').value=fnum(i.qty)}
+function drawCenter(){drawName();drawMats();drawLines();drawOthers();drawPrice()}
+
+/* numbers only (no re-render, so typing is never interrupted) */
+function refresh(){
+  var i=curItem(),c=calcItem(i),p=parts(i);
+  document.querySelectorAll('#matBody tr').forEach(function(tr){var m=i.mats[+tr.getAttribute('data-k')];if(m)tr.querySelector('[data-c=m]').textContent=peso(m.cost*m.qty)});
+  document.querySelectorAll('#macLines .cl-ln').forEach(function(d){var l=i.lines[+d.getAttribute('data-k')];if(l)d.querySelector('[data-c=l]').textContent=peso(l.cost)});
+  $('cUnit').textContent=peso(c.cost);
+  $('cChips').textContent='Materials '+peso(p.m)+'  ·  Machines '+peso(p.l)+'  ·  Other '+peso(p.o);
+  $('pPrice').textContent=c.ok?peso(c.price):'—';
+  $('pNote').textContent=!c.ok?'Margin + platform fee must stay under 100%':i.pm==='price'?'The price you typed':'Worked out from your '+(i.pm==='margin'?'margin':'markup');
+  $('pNote').className=c.ok?'':'bad';
+  $('kCost').textContent=peso(c.cost);$('kFee').textContent=peso(c.fee);
+  $('kProfit').textContent=peso(c.profit);$('kProfit').className=c.profit>=0?'good':'bad';
+  $('kMargin').textContent=c.margin.toFixed(1)+'%';$('kMarkup').textContent=c.markup.toFixed(1)+'%';
+  $('kTotal').textContent=peso(i.qty*c.price);
+  drawItems();
+}
+function drawAll(){
+  $('qNo').textContent=S.no||'New quote';$('qCust').value=S.customer;$('qValid').value=S.valid;$('qNotes').value=S.notes;$('qDisc').value=fnum(S.discount);
+  if(cur>=S.items.length)cur=Math.max(S.items.length-1,0);
+  drawCenter();
+}
+
+/* ---- init ---- */
+$('custList').innerHTML=B.customers.map(function(n){return '<option value="'+esc(n)+'">'}).join('');
+var matByLabel={};
+$('matList').innerHTML=B.materials.map(function(m){var t=(m.code?m.code+' — ':'')+m.name+' ('+m.unit+')';matByLabel[t]=m;return '<option value="'+esc(t)+'">'}).join('');
+var mp=$('macPick');
+if(B.machines.printers.length){mp.insertAdjacentHTML('beforeend','<optgroup label="Printers (from Cost per page)">'+B.machines.printers.map(function(m){return '<option value="p'+m.id+'">'+esc(m.name)+'</option>'}).join('')+'</optgroup>')}
+if(B.machines.presses.length){mp.insertAdjacentHTML('beforeend','<optgroup label="Presses and other machines">'+B.machines.presses.map(function(m){return '<option value="s'+m.id+'">'+esc(m.name)+'</option>'}).join('')+'</optgroup>')}
+function load(q){
+  if(q){S={id:q.id,no:q.no,customer:q.customer,valid:q.valid_until,notes:q.notes,discount:q.discount,items:q.items.map(function(it){
+    it.mats=it.mats||[];it.lines=it.lines||[];it.others=it.others||[];it.fee=it.fee||0;it.platform=it.platform||'Walk-in';return it})};
+    if(!S.items.length)S.items=[newItem(1)];}
+  else S={id:null,no:'',customer:'',valid:B.valid_default,notes:'',discount:0,items:[newItem(1)]};
+  cur=0;dirty=false;drawAll();
+}
+
+/* ---- events ---- */
+$('calc').addEventListener('input',function(e){
+  var t=e.target;if(t.id==='matPick'||t.id==='macPick')return;mark();
+  if(t.id==='qCust'){S.customer=t.value;return}
+  if(t.id==='qValid'){S.valid=t.value;return}
+  if(t.id==='qNotes'){S.notes=t.value;return}
+  if(t.id==='qDisc'){S.discount=num(t.value);drawItems();return}
+  var i=curItem();if(!i)return;
+  if(t.id==='iName'){i.name=t.value;drawItems();return}
+  if(t.id==='iQty'){i.qty=Math.max(num(t.value),0);refresh();return}
+  if(t.id==='vVal'){i.val=Math.max(num(t.value),0);refresh();return}
+  if(t.id==='vFee'){i.fee=Math.min(Math.max(num(t.value),0),99);if(i.platform!=='Walk-in')feeSave(i.platform,i.fee);refresh();return}
+  var f=t.getAttribute('data-f');if(!f)return;
+  var row=t.closest('[data-k]');if(!row)return;var k=+row.getAttribute('data-k');
+  if(t.closest('#matBody')){var m=i.mats[k];m[f]=Math.max(num(t.value),0);refresh();return}
+  if(t.closest('#macLines')){var l=i.lines[k];
+    if(f==='mode'||f==='cov')l[f]=t.value;else l[f]=Math.max(num(t.value),f==='batch'?1:0);
+    l.cost=lineCost(l);
+    if(f==='mode'){var cv=row.querySelector('[data-f=cov]');if(cv)cv.disabled=l.mode==='bw'}
+    refresh();return}
+  if(t.closest('#othLines')){var o=i.others[k];if(f==='label')o.label=t.value;else o.amount=Math.max(num(t.value),0);refresh();return}
+});
+$('calc').addEventListener('change',function(e){
+  var t=e.target;
+  if(t.id==='matPick'){var m=matByLabel[t.value];if(!m)return;var i=curItem();mark();
+    var ex=i.mats.filter(function(x){return x.id===m.id})[0];
+    if(ex)ex.qty=Math.round((ex.qty+1)*10000)/10000;else i.mats.push({id:m.id,name:m.name,unit:m.unit,cost:m.cost,qty:1});
+    t.value='';drawMats();refresh();var w=$('matWrap');w.scrollTop=w.scrollHeight;return}
+  if(t.id==='macPick'){var v=t.value;t.value='';if(!v)return;var i2=curItem();mark();var id=+v.slice(1),l;
+    if(v[0]==='p'){l={machine_id:id,type:'print',mode:'color',cov:'graphics',pages:1,minutes:1,batch:1,cost:0}}
+    else{var nm=(PS[id]&&PS[id].name||'').toLowerCase();var mug=nm.indexOf('mug')>=0;
+      l={machine_id:id,type:'press',mode:'color',cov:'graphics',pages:1,minutes:mug?3:1,batch:mug?6:10,cost:0}}
+    l.cost=lineCost(l);i2.lines.push(l);drawLines();refresh();return}
+});
+$('calc').addEventListener('click',function(e){
+  var t=e.target;
+  var del=t.closest('[data-del]');
+  if(del){e.stopPropagation();var k=+del.getAttribute('data-del');
+    if(del.closest('#itemList')){var it=S.items[k];
+      if(!confirm('Delete "'+(it.name||'this item')+'" from the quotation?'))return;
+      mark();S.items.splice(k,1);if(!S.items.length)S.items.push(newItem(1));
+      if(cur>=S.items.length)cur=S.items.length-1;else if(cur>k)cur--;
+      drawCenter();return}
+    var i=curItem();mark();
+    if(del.closest('#matBody')){i.mats.splice(k,1);drawMats()}
+    else if(del.closest('#macLines')){i.lines.splice(k,1);drawLines()}
+    else if(del.closest('#othLines')){i.others.splice(k,1);drawOthers()}
+    refresh();return}
+  var g=t.closest('[data-gear]');if(g){openPress(curItem().lines[+g.getAttribute('data-gear')].machine_id);return}
+  var card=t.closest('.cl-it');if(card){var k2=+card.getAttribute('data-k');if(k2!==cur){cur=k2;drawCenter()}return}
+  var pm=t.closest('#pmSeg button');if(pm){mark();curItem().pm=pm.getAttribute('data-m');drawPrice();return}
+  var pl=t.closest('#platSeg button');if(pl){mark();var i3=curItem(),p=pl.getAttribute('data-p');i3.platform=p;i3.fee=p==='Walk-in'?0:(feeMem()[p]||0);drawPrice();return}
+});
+$('itemList').addEventListener('keydown',function(e){if((e.key==='Enter'||e.key===' ')&&e.target.classList.contains('cl-it')){e.preventDefault();e.target.click()}});
+$('bAddItem').onclick=function(){mark();var it=newItem(S.items.length+1),c=curItem();
+  if(c){it.pm=c.pm;it.val=c.val}S.items.push(it);cur=S.items.length-1;drawCenter();
+  var l=$('itemList');l.scrollTop=l.scrollHeight;$('iName').focus();$('iName').select()};
+$('bAddOther').onclick=function(){mark();curItem().others.push({label:'',amount:0});drawOthers();refresh();
+  var r=$('othLines').querySelector('.cl-ot:last-child input');if(r)r.focus()};
+$('bNew').onclick=function(){if(dirty&&!confirm('Start a new quotation? Changes you have not saved will be lost.'))return;
+  history.replaceState(null,'',B.base);load(null);say('New quotation.')};
+
+/* ---- save / print ---- */
+function payload(){return {id:S.id,customer:S.customer,valid_until:S.valid,notes:S.notes,discount:S.discount,items:S.items}}
+function save(){
+  return fetch(B.save,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':$('csrfTok').value},body:JSON.stringify(payload())})
+   .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Could not save.');return j})})
+   .then(function(j){S.id=j.id;S.no=j.no;dirty=false;$('qNo').textContent=j.no;
+     history.replaceState(null,'',B.base+'?quote='+j.id);say('Saved as '+j.no+'.','ok');return j});
+}
+$('bSave').onclick=function(){var b=this;b.disabled=true;save().catch(function(e){say(e.message,'err')}).then(function(){b.disabled=false})};
+$('bPrint').onclick=function(){
+  var w=window.open('','_blank');
+  var go=function(j){var u=B.base+'/quotes/'+j.id+'/print';if(w)w.location=u;else location=u};
+  if(S.id&&!dirty){go({id:S.id});return}
+  save().then(go).catch(function(e){if(w)w.close();say(e.message,'err')});
+};
+
+/* ---- press settings dialog ---- */
+var dlg=$('pressDlg'),pm_id=null;
+function pPrev(){var w=num($('pWatts').value),d=num($('pDuty').value),u=num($('pWarm').value);
+  var kwh=w/1000*(d/100)*((u/60)/10+1/60);
+  $('pPreview').textContent='Example: 1 minute pressing, 10 pieces per heat-up = '+peso(kwh*RATE)+' of electricity per piece (at '+peso(RATE)+' per kWh from Cost per page).'}
+function openPress(id){var p=PS[id];if(!p)return;pm_id=id;$('pressTitle').textContent=p.name+' - power';
+  $('pWatts').value=p.watts;$('pDuty').value=p.duty;$('pWarm').value=p.warm;pPrev();
+  if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','')}
+['pWatts','pDuty','pWarm'].forEach(function(id){$(id).addEventListener('input',pPrev)});
+$('pCancel').onclick=function(){dlg.close()};
+$('pressForm').addEventListener('submit',function(e){e.preventDefault();
+  fetch(B.save.replace('/save','/press/'+pm_id),{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':$('csrfTok').value},
+    body:JSON.stringify({watts:$('pWatts').value,duty:$('pDuty').value,warm:$('pWarm').value})})
+   .then(function(r){return r.json()}).then(function(j){
+     if(j.press){PS[pm_id]=j.press;
+       S.items.forEach(function(it){it.lines.forEach(function(l){if(l.type==='press'&&l.machine_id===pm_id)l.cost=lineCost(l)})});
+       mark();dlg.close();drawLines();refresh();say('Machine settings saved.','ok')}
+     else say(j.error||'Could not save.','err')});
+});
+
+B.base=location.pathname;B.save=B.base+'/save';
+load(B.quote);
+})();
+</script>
+{% endblock %}

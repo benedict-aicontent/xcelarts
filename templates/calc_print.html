@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% block title %}{{ q.no }}{% endblock %}
+{% block content %}
+<div class="sk cqp-wrap">
+<p class="noprint actions"><button class="obtn primary" onclick="window.print()">Print</button>
+  <a class="obtn" href="{{ url_for('calc_quote_pdf', qid=q.id) }}">PDF</a>
+  <a class="obtn" href="{{ url_for('calc_page', quote=q.id) }}">Back to calculator</a></p>
+<div class="cqp">
+  <div class="cqp-hd">
+    <img src="{{ url_for('static', filename='logo.png') }}" alt="" onerror="this.style.display='none'">
+    <div class="cqp-biz"><h1>{{ biz.business_name }}</h1>
+      {% if biz.business_address %}<div>{{ biz.business_address }}</div>{% endif %}
+      {% if biz.business_contact %}<div>{{ biz.business_contact }}</div>{% endif %}
+      <div>{% if biz.business_tin %}TIN: {{ biz.business_tin }} &middot; {% endif %}NON-VAT</div></div>
+    <div class="cqp-id"><strong>QUOTATION</strong><span>{{ q.no }}</span></div>
+  </div>
+  <table class="cqp-meta">
+    <tr><td>Prepared for</td><td><b>{{ q.customer or '-' }}</b></td><td>Date</td><td>{{ q.created_at[:10] }}</td></tr>
+    <tr><td>Valid until</td><td><b>{{ q.valid_until or '-' }}</b></td><td>Quote no.</td><td>{{ q.no }}</td></tr>
+  </table>
+  <table class="cqp-items">
+    <thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Unit price</th><th class="r">Amount</th></tr></thead>
+    <tbody>{% for r in rows %}<tr><td>{{ r.name }}</td><td class="r">{{ '%g'|format(r.qty) }}</td><td class="r">{{ r.price|money }}</td><td class="r">{{ r.amount|money }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <table class="cqp-tot">
+    <tr><td>Subtotal</td><td class="r">₱{{ sub|money }}</td></tr>
+    {% if q.discount %}<tr><td>Discount</td><td class="r">-₱{{ q.discount|money }}</td></tr>{% endif %}
+    <tr class="g"><td>TOTAL</td><td class="r">₱{{ total|money }}</td></tr>
+    {% if dp_pct %}<tr class="s"><td>Down payment ({{ '%g'|format(dp_pct) }}%)</td><td class="r">₱{{ dp|money }}</td></tr>{% endif %}
+  </table>
+  {% if q.notes %}<div class="cqp-notes"><b>Notes / terms</b><div>{{ q.notes }}</div></div>{% endif %}
+  <p class="cqp-foot">This quotation is not an official BIR invoice. Prices are in Philippine pesos.</p>
+</div></div>
+{% endblock %}

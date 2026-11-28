@@ -164,6 +164,7 @@ def build_css(theme):
         out.append(SB_ACTIVE[t["sidebar"]].format(s=".side"))
     for k, v in SB.items():   # the Appearance preview can show any sidebar style
         out.append('.apv[data-sb="%s"]{%s}' % (k, v))
+    out.append(":root{--zm:%s}" % SIZES[t["size"]])      # text size zoom, so full-height pages can divide it back out
     if t["size"] != "medium":
         out.append("html{zoom:%s}.side{height:calc(100vh/%s)}" % (SIZES[t["size"]], SIZES[t["size"]]))
     if t["density"] == "compact":

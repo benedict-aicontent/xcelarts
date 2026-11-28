@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block title %}Saved quotes{% endblock %}
+{% block content %}
+<div class="sk calc-list">
+  <div class="pg-head">
+    <div><h1>Saved quotes</h1><span class="dsub">{{ rows|length }} quotation{{ '' if rows|length == 1 else 's' }}{% if q %} matching "{{ q }}"{% endif %}</span></div>
+    <div class="pg-actions">
+      <form method="get" class="cq-search"><input name="q" value="{{ q }}" placeholder="Search number, customer or item" aria-label="Search quotes"><button class="obtn">Search</button></form>
+      <a class="obtn primary" href="{{ url_for('calc_page') }}">New quotation</a>
+    </div>
+  </div>
+  <div class="dcard cq-card">
+    {% if rows %}
+    <div class="cq-scroll"><table class="cq-t">
+      <thead><tr><th>Quote</th><th>Customer</th><th>Date</th><th>Valid until</th><th class="r">Items</th><th class="r">Total</th><th>By</th><th class="r">Actions</th></tr></thead>
+      <tbody>{% for r in rows %}<tr>
+        <td><a href="{{ url_for('calc_page', quote=r.id) }}"><b>{{ r.quote_no }}</b></a></td>
+        <td>{{ r.customer or '-' }}</td><td>{{ r.created_at[:10] }}</td><td>{{ r.valid_until or '-' }}</td>
+        <td class="r">{{ r.n_items }}</td><td class="r"><b>₱{{ r.total|money }}</b></td><td>{{ r.by_name or '' }}</td>
+        <td class="r cq-act">
+          <a class="obtn sm" href="{{ url_for('calc_page', quote=r.id) }}">Open</a>
+          <a class="obtn sm" href="{{ url_for('calc_quote_print', qid=r.id) }}" target="_blank" rel="noopener">Print</a>
+          <form method="post" action="{{ url_for('calc_quote_delete', qid=r.id) }}" onsubmit="return confirm('Delete quotation {{ r.quote_no }}? This cannot be undone.')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="q" value="{{ q }}">
+            <button class="obtn sm danger" title="Delete {{ r.quote_no }}">Delete</button></form>
+        </td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="cq-empty">{{ 'No quotation matches your search.' if q else 'No saved quotations yet. Build one in the Calculator and press Save quote.' }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

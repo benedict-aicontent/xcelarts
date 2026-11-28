@@ -11,6 +11,7 @@
 {% set bk = (request.view_args or {}).get('kind') %}
 {% set sec = 'dashboard' if ep == 'dashboard'
    else 'cpp' if ep == 'cost_per_page'
+   else 'calculator' if ep.startswith('calc')
    else 'on_customers' if ep.startswith('online_customer')
    else 'on_products' if ep.startswith('online_product')
    else 'on_orders' if (ep.startswith('online') or (ep.startswith('bulk') and bk == 'online_orders'))
@@ -37,6 +38,7 @@
  'admin': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
  'logout': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
  'calc': '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M12 12h2M16 12h0M8 16h2M12 16h2M16 16h0"/>',
+ 'quote': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>',
  'online': '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/>',
  'collapse': '<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>',
  'menu': '<path d="M3 6h18M3 12h18M3 18h18"/>'}[name]|safe }}</svg>{% endmacro %}
@@ -59,6 +61,7 @@
     {{ item(url_for('online_products'), 'on_products', 'products', 'Online products') }}
     <div class="grp">Shop floor</div>
     {{ item(url_for('inventory_page'), 'inventory', 'inventory', 'Inventory', nav.stock, 'alert') }}
+    {{ item(url_for('calc_page'), 'calculator', 'quote', 'Calculator') }}
     {{ item(url_for('machines_page'), 'machines', 'machines', 'Machines', nav.maint, 'alert') }}
     {% if user.role == 'admin' %}
     <div class="grp">Business</div>
